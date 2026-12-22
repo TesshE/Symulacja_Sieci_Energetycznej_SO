@@ -1,0 +1,20 @@
+# Agent handoff file (local only)
+AGENTS.md
+
+# Build output
+build/
+bin/
+*.o
+*.out
+
+# Runtime artefacts
+logs/
+*.log
+core
+core.*
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
