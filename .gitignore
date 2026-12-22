@@ -1,5 +1,7 @@
 # Agent handoff file (local only)
 AGENTS.md
+TOOLBOX.md
+ARCHITECTURE.md
 
 # Build output
 build/

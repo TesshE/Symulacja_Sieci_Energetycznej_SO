@@ -2,7 +2,14 @@
 
 Legend: **[YOU]** = you write it (agent only explains, reviews, gives hints) · **[AGENT]** = agent writes, you read & understand it · **[PAIR]** = you write the core, agent provides skeleton/tests.
 Rule: **one step = one commit** (or two). Commit when it compiles and does one thing. Use messages like `feat(odbiorca): detect power loss via poll timeout`. Never backdate commits – just work a bit each day.
-Study rule: before each [YOU] step read the listed `man` pages (`man 2 pipe`, etc.), write the code, then explain it back to the agent.
+**How each [YOU] step goes (no prior knowledge needed):**
+1. Agent tells a short story + analogy of the concept.
+2. Agent adds a **Toolbox** section for the step in [TOOLBOX.md](TOOLBOX.md): every function with signature, meaning, tiny example, pitfalls.
+3. You do a 5-minute **mini-exercise** in `experiments/`.
+4. Agent gives a plain-language **recipe**; you write the real code.
+5. Stuck? Ask for **hints** (1: which function, 2: how to call it, 3: the key lines). The full solution is the last resort – and then you retype and explain it.
+6. Agent reviews, asks 1–2 "defence" questions, suggests the commit message.
+`man` pages are optional extra reading – the Toolbox is meant to be enough.
 
 ## Week 1 (22–28 Dec) – foundations & pipes
 | # | Who | Commit | Concept you learn |
