@@ -1,10 +1,10 @@
 #ifndef LOG_H
 #define LOG_H
 
-// Otwiera plik logu logs/<nazwa>.log. Zwraca 0 gdy OK, -1 gdy blad.
+// otwiera plik logs/<nazwa>.log, zwraca 0 jak ok, -1 jak blad
 int  log_init(const char *nazwa);
 
-// Dziala jak printf, ale dopisuje [HH:MM:SS.mmm] [nazwa] na poczatku i \n na koncu.
+// dziala jak printf, ale dodaje na poczatku godzine i nazwe, a na koncu \n
 void log_msg(const char *fmt, ...);
 
 void log_close(void);

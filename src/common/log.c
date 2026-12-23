@@ -5,8 +5,8 @@
 #include <sys/stat.h>
 #include <errno.h>
 
-static FILE *g_plik = NULL; 
-static char  g_nazwa[32];     
+static FILE *g_plik = NULL;   // otwarty plik logu
+static char  g_nazwa[32];     // nazwa procesu
 
 int log_init(const char *nazwa) {
     char sciezka[64];
@@ -14,12 +14,13 @@ int log_init(const char *nazwa) {
     snprintf(g_nazwa, sizeof g_nazwa, "%s", nazwa);
     snprintf(sciezka, sizeof sciezka, "logs/%s.log", nazwa);
 
+    // katalog musi byc przed plikiem, EEXIST to nie blad
     if (mkdir("logs", 0755) == -1 && errno != EEXIST) {
         perror("mkdir");
         return -1;
     }
 
-    g_plik = fopen(sciezka, "a");
+    g_plik = fopen(sciezka, "a");   // "a" - dopisuje na koncu
     if (g_plik == NULL) {
         perror("fopen");
         return -1;
@@ -28,7 +29,7 @@ int log_init(const char *nazwa) {
 }
 
 void log_msg(const char *fmt, ...) {
-    if (g_plik == NULL) return;
+    if (g_plik == NULL) return;     // nie bylo log_init
 
     struct timespec ts;
     struct tm tm;
@@ -38,7 +39,7 @@ void log_msg(const char *fmt, ...) {
     localtime_r(&ts.tv_sec, &tm);
     strftime(buf, sizeof buf, "%H:%M:%S", &tm);
 
-    // naglowek: [HH:MM:SS.mmm] [nazwa]
+    // poczatek linii: [godzina.ms] [nazwa]
     fprintf(g_plik, "[%s.%03ld] [%s] ", buf, ts.tv_nsec / 1000000, g_nazwa);
 
     va_list ap;
@@ -47,7 +48,7 @@ void log_msg(const char *fmt, ...) {
     va_end(ap);
 
     fputc('\n', g_plik);
-    fflush(g_plik);
+    fflush(g_plik);                 // zeby nic nie zginelo, jak proces zostanie zabity
 }
 
 void log_close(void) {

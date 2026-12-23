@@ -1,6 +1,6 @@
-# Makefile – Pogotowie Energetyczne
-# Kazdy plik src/<nazwa>.c  ->  osobny program bin/<nazwa>
-# Wspolny kod (src/common/*.c) jest linkowany do kazdego programu.
+# Makefile
+# kazdy plik src/<nazwa>.c robi osobny program bin/<nazwa>
+# kod z src/common/*.c jest dolaczany do kazdego programu
 
 CC      := gcc
 CFLAGS  := -std=gnu11 -Wall -Wextra -pthread -g -O0 -Isrc/common
@@ -11,7 +11,7 @@ PROGS     := $(patsubst src/%.c,bin/%,$(PROGS_SRC))
 COMMON_SRC := $(wildcard src/common/*.c)
 COMMON_OBJ := $(patsubst src/common/%.c,build/common_%.o,$(COMMON_SRC))
 
-# Male programy-eksperymenty (experiments/*.c) - kazdy samodzielny
+# male programy testowe z experiments/*.c
 EXP_SRC := $(wildcard experiments/*.c)
 EXP     := $(patsubst experiments/%.c,bin/exp_%,$(EXP_SRC))
 
@@ -34,10 +34,10 @@ bin build logs:
 clean:
 	rm -rf bin build logs
 
-# Usuwa pozostalosci IPC po ewentualnym crashu (tylko zasoby biezacego uzytkownika)
+# usuwa zasoby IPC, ktore zostaly po crashu
 clean-ipc:
 	@bash scripts/clean_ipc.sh
 
-# Sprawdza, czy po przebiegu nic nie zostalo
+# sprawdza czy po uruchomieniu nic nie zostalo
 check-ipc:
 	@bash scripts/check_ipc.sh

@@ -1,4 +1,4 @@
-# Pliki uruchamiane na Linuksie musza miec koncowki linii LF (a nie CRLF z Windows)
+# pliki dla Linuksa maja miec koncowki linii LF, a nie CRLF z Windowsa
 *.c    text eol=lf
 *.h    text eol=lf
 *.sh   text eol=lf
