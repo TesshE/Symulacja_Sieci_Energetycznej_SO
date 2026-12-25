@@ -2,6 +2,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/shm.h>
+#include <sys/sem.h>
+#include <errno.h>
 
 key_t ipc_klucz(const char *sciezka, int proj) {
     key_t k = ftok(sciezka, proj);
@@ -59,6 +61,74 @@ int shm_usun(key_t klucz) {
     }
     if (shmctl(id, IPC_RMID, NULL) == -1) {
         perror("shmctl");
+        return -1;
+    }
+    return 0;
+}
+
+void fifo_sciezka(const char *katalog, int id, char *buf, size_t rozmiar) {
+    snprintf(buf, rozmiar, "%s/L%d", katalog, id);
+}
+
+// na Linuksie trzeba samemu zdefiniowac te unie (wymaga jej semctl)
+union semun {
+    int val;
+    struct semid_ds *buf;
+    unsigned short *array;
+};
+
+int sem_utworz(key_t klucz, int ile) {
+    int id = semget(klucz, ile, IPC_CREAT | IPC_EXCL | 0600);
+    if (id == -1) {
+        perror("semget");
+        return -1;
+    }
+
+    // kazdy semafor zaczyna z wartoscia 1 (czyli "wolne")
+    union semun arg;
+    arg.val = 1;
+    for (int i = 0; i < ile; i++) {
+        if (semctl(id, i, SETVAL, arg) == -1) {
+            perror("semctl SETVAL");
+            semctl(id, 0, IPC_RMID);
+            return -1;
+        }
+    }
+    return id;
+}
+
+int sem_dolacz(key_t klucz) {
+    int id = semget(klucz, 0, 0600);
+    if (id == -1) perror("semget (dolacz)");
+    return id;
+}
+
+// zmienia semafor o 'zmiana' (-1 opuszcza, +1 podnosi)
+static int sem_zmien(int semid, int nr, int zmiana) {
+    struct sembuf op;
+    op.sem_num = nr;
+    op.sem_op = zmiana;
+    op.sem_flg = SEM_UNDO;   // jak proces zginie, system sam cofnie zmiane
+
+    while (semop(semid, &op, 1) == -1) {
+        if (errno == EINTR) continue;   // przerwal sygnal, probuje jeszcze raz
+        perror("semop");
+        return -1;
+    }
+    return 0;
+}
+
+int sem_lock(int semid, int nr) {
+    return sem_zmien(semid, nr, -1);
+}
+
+int sem_unlock(int semid, int nr) {
+    return sem_zmien(semid, nr, 1);
+}
+
+int sem_usun(int semid) {
+    if (semctl(semid, 0, IPC_RMID) == -1) {
+        perror("semctl IPC_RMID");
         return -1;
     }
     return 0;

@@ -9,7 +9,8 @@ Language: **C (C11), Linux/POSIX**, `gcc`, `make`. Windows users: develop inside
 |---|---|
 | **Network described in a text file** (`config/siec.conf`), parsed by `dyspozytor` | Topology (mesh/ring/radial) is data, not code. Tests = different config files. |
 | **Dyspozytor creates everything, then `fork`+`exec`s each node** with args `./bin/node_X <id>` | Matches spec (`fork()`, `exec()`), each role = its own small binary. |
-| **One FIFO per directed line** `/tmp/energia_<pid>/L<id>` | Spec: energy flows through pipes. Directed = simple reasoning. |
+| **One FIFO per directed line** `/tmp/energia_<pid>/L<id>`, kept open `O_RDWR` by the dispatcher for the whole run | Spec: energy flows through pipes. Directed = simple reasoning. Dispatcher as permanent "reader" means nodes never get `ENXIO`, no retry loops. |
+| **Node programs started as** `./bin/<prog> <katalog> <id> <plik.conf>`; common startup in `src/common/wezel.c` | Every node needs the same init (config, log, shm, sem, SIGTERM). |
 | **Energy packet = fixed 16-byte struct** | Writes < `PIPE_BUF` (4096) are atomic → no interleaving between writers. |
 | **Writers use `O_NONBLOCK`; full pipe ⇒ packet dropped** | No busy-wait, no deadlock if a consumer is cut off. |
 | **Readers use `poll()` with timeout** | Timeout = "no voltage" detection without busy waiting. |
