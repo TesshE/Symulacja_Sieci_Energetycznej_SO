@@ -1,16 +1,76 @@
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <stdio.h>
+#include <unistd.h>
 #include "wezel.h"
 #include "log.h"
 
 // ten program jest i dla gpz, i dla trafo
-// na razie tylko szkielet, przekazywanie pakietow bedzie w kroku 14
+// czyta pakiety ze wszystkich linii wejsciowych i rozdziela je na wyjsciowe
 int main(int argc, char **argv) {
     kontekst_t k;
     if (wezel_start(argc, argv, &k) == -1) return 1;
 
-    log_msg("start, stacja (%s)", typ_nazwa(k.typ));
-    wezel_czekaj_na_koniec();
-    log_msg("dostalem SIGTERM, koncze");
+    if (k.n_we == 0 || k.n_wy == 0) {
+        log_msg("stacja bez wejscia albo wyjscia, nic nie robie");
+        wezel_czekaj_na_koniec();
+        wezel_stop(&k);
+        return 0;
+    }
 
+    int fd_wy[MAX_L];
+    for (int i = 0; i < k.n_wy; i++) {
+        fd_wy[i] = wezel_otworz_linie(&k, k.wy[i], O_WRONLY | O_NONBLOCK);
+        if (fd_wy[i] == -1) return 1;
+    }
+
+    struct pollfd pfd[MAX_L];
+    for (int i = 0; i < k.n_we; i++) {
+        pfd[i].fd = wezel_otworz_linie(&k, k.we[i], O_RDONLY | O_NONBLOCK);
+        if (pfd[i].fd == -1) return 1;
+        pfd[i].events = POLLIN;
+    }
+
+    log_msg("start (%s): %d wejsc, %d wyjsc", typ_nazwa(k.typ), k.n_we, k.n_wy);
+
+    int nastepny = 0;
+    long przekazane = 0, zgubione = 0;
+
+    while (!g_koniec) {
+        // czekam na pakiet na ktorymkolwiek wejsciu, co 200 ms sprawdzam g_koniec
+        int r = poll(pfd, k.n_we, 200);
+        if (r == -1) {
+            if (errno == EINTR) continue;
+            perror("poll");
+            break;
+        }
+        if (r == 0) continue;
+
+        for (int i = 0; i < k.n_we; i++) {
+            if (pfd[i].revents & (POLLERR | POLLNVAL)) {
+                log_msg("blad na linii wejsciowej %d", k.we[i]);
+                g_koniec = 1;
+                break;
+            }
+            if (!(pfd[i].revents & POLLIN)) continue;
+
+            // czytam wszystko co jest w tej linii
+            pakiet_t p;
+            ssize_t n;
+            while ((n = read(pfd[i].fd, &p, sizeof p)) == (ssize_t)sizeof p) {
+                if (wezel_wyslij(fd_wy, k.n_wy, &nastepny, &p) == 0) przekazane++;
+                else zgubione++;
+
+                if ((przekazane + zgubione) % 100 == 0) {
+                    log_msg("przekazane %ld, zgubione %ld", przekazane, zgubione);
+                }
+            }
+            if (n == -1 && errno != EAGAIN) perror("read");
+        }
+    }
+
+    log_msg("koniec: przekazane %ld, zgubione %ld", przekazane, zgubione);
     wezel_stop(&k);
     return 0;
 }

@@ -15,7 +15,15 @@ COMMON_OBJ := $(patsubst src/common/%.c,build/common_%.o,$(COMMON_SRC))
 EXP_SRC := $(wildcard experiments/*.c)
 EXP     := $(patsubst experiments/%.c,bin/exp_%,$(EXP_SRC))
 
-.PHONY: all clean clean-ipc check-ipc
+.PHONY: all clean clean-ipc check-ipc test
+
+# domyslny cel to all (bez tego pierwszy cel w pliku, ktory moze byc inny)
+.DEFAULT_GOAL := all
+
+# uruchamia testy
+test: all
+	@bash tests/test0_smoke.sh
+	@bash tests/test_sygnaly.sh
 
 all: $(PROGS) $(EXP)
 

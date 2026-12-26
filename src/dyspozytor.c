@@ -27,6 +27,33 @@ static int        g_katalog_jest = 0;
 static pid_t      g_pid[MAX_W];        // pidy uruchomionych wezlow
 static int        g_n_pid = 0;
 
+// SIGINT (Ctrl+C), SIGTERM i SIGALRM ustawiaja te flage, glowna petla ja sprawdza
+static volatile sig_atomic_t g_stop = 0;
+static sigset_t g_stara_maska;   // maska sygnalow sprzed blokowania
+
+static void obsluga_stop(int sig) {
+    (void)sig;
+    g_stop = 1;
+}
+
+// ustawia obsluge sygnalow i blokuje je, odblokowuja sie dopiero w sigsuspend
+static void ustaw_sygnaly(void) {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = obsluga_stop;
+    sigemptyset(&sa.sa_mask);
+    SPRAWDZ(sigaction(SIGINT, &sa, NULL), "sigaction SIGINT");
+    SPRAWDZ(sigaction(SIGTERM, &sa, NULL), "sigaction SIGTERM");
+    SPRAWDZ(sigaction(SIGALRM, &sa, NULL), "sigaction SIGALRM");
+
+    sigset_t blok;
+    sigemptyset(&blok);
+    sigaddset(&blok, SIGINT);
+    sigaddset(&blok, SIGTERM);
+    sigaddset(&blok, SIGALRM);
+    SPRAWDZ(sigprocmask(SIG_BLOCK, &blok, &g_stara_maska), "sigprocmask");
+}
+
 // nazwa programu dla danego typu wezla
 static const char *program_dla_typu(int typ) {
     switch (typ) {
@@ -160,6 +187,9 @@ static void uruchom_wezly(const char *plik_conf) {
         }
 
         if (pid == 0) {
+            // maska sygnalow zostaje po exec, wiec odblokowuje je, zeby wezel dostal SIGTERM
+            sigprocmask(SIG_SETMASK, &g_stara_maska, NULL);
+
             char id[16];
             snprintf(id, sizeof id, "%d", i);
             execl(prog, prog, g_katalog, id, plik_conf, (char *)NULL);
@@ -181,7 +211,7 @@ static void uruchom_wezly(const char *plik_conf) {
 
 int main(int argc, char **argv) {
     const char *plik_conf = (argc > 1) ? argv[1] : "config/siec_mala.conf";
-    int czas_s = (argc > 2) ? atoi(argv[2]) : 3;
+    int czas_s = (argc > 2) ? atoi(argv[2]) : 3;   // 0 = bez limitu, do Ctrl+C
 
     if (log_init("dyspozytor") == -1) return 1;
     if (config_wczytaj(plik_conf, &g_siec) == -1) return 1;
@@ -190,13 +220,21 @@ int main(int argc, char **argv) {
     atexit(sprzatnij);
     atexit(zakoncz_wezly);
 
+    ustaw_sygnaly();
     utworz_zasoby();
     uruchom_wezly(plik_conf);
 
-    log_msg("symulacja dziala %d s", czas_s);
-    struct timespec ts = { czas_s, 0 };
-    nanosleep(&ts, NULL);
+    if (czas_s > 0) {
+        log_msg("symulacja dziala %d s (albo do Ctrl+C)", czas_s);
+        alarm(czas_s);   // po tylu sekundach przyjdzie SIGALRM
+    } else {
+        log_msg("symulacja dziala do Ctrl+C");
+    }
 
+    // czekam na SIGINT, SIGTERM albo SIGALRM bez aktywnego czekania
+    while (!g_stop) sigsuspend(&g_stara_maska);
+
+    log_msg("koniec symulacji, zamykam wezly");
     // zakoncz_wezly i sprzatnij wykonaja sie same przy wyjsciu z main
     return 0;
 }

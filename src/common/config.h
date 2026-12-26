@@ -4,6 +4,9 @@
 #define MAX_W 64     // max wezlow w sieci
 #define MAX_L 128    // max linii
 
+#define TICK_MS 100                 // dlugosc jednego ticku symulacji
+#define T_BRAK_MS (5 * TICK_MS)     // po tylu ms bez pakietow odbiorca uznaje, ze nie ma pradu
+
 typedef enum {
     TYP_ELEKTROWNIA,
     TYP_OZE,

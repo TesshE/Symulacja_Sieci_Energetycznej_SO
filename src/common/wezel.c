@@ -2,6 +2,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <time.h>
+#include <unistd.h>
 #include "ipc.h"
 #include "log.h"
 
@@ -33,6 +37,14 @@ int wezel_start(int argc, char **argv, kontekst_t *k) {
     k->param = w->param;
     snprintf(k->nazwa, sizeof k->nazwa, "%s", w->nazwa);
 
+    // ktore linie wchodza do wezla, a ktore z niego wychodza
+    k->n_we = 0;
+    k->n_wy = 0;
+    for (int i = 0; i < k->siec.n_l; i++) {
+        if (k->siec.l[i].cel == k->id) k->we[k->n_we++] = i;
+        if (k->siec.l[i].zrodlo == k->id) k->wy[k->n_wy++] = i;
+    }
+
     if (log_init(k->nazwa) == -1) return -1;
 
     key_t klucz_shm = ipc_klucz(k->katalog, 'M');
@@ -52,7 +64,41 @@ int wezel_start(int argc, char **argv, kontekst_t *k) {
         perror("sigaction");
         return -1;
     }
+
+    // Ctrl+C dostaje tylko dyspozytor, wezly koncza dopiero na SIGTERM od niego
+    sa.sa_handler = SIG_IGN;
+    if (sigaction(SIGINT, &sa, NULL) == -1) {
+        perror("sigaction SIGINT");
+        return -1;
+    }
     return 0;
+}
+
+int wezel_otworz_linie(const kontekst_t *k, int linia, int flagi) {
+    char sciezka[96];
+    fifo_sciezka(k->katalog, linia, sciezka, sizeof sciezka);
+    int fd = open(sciezka, flagi | O_CLOEXEC);
+    if (fd == -1) perror("open linia");
+    return fd;
+}
+
+long czas_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
+}
+
+int wezel_wyslij(const int *fd, int n, int *nastepny, const pakiet_t *p) {
+    // probuje kazde wyjscie najwyzej raz, zaczynajac od kolejnego po ostatnim uzytym
+    for (int proba = 0; proba < n; proba++) {
+        int i = *nastepny;
+        *nastepny = (*nastepny + 1) % n;
+
+        ssize_t w = write(fd[i], p, sizeof *p);
+        if (w == (ssize_t)sizeof *p) return 0;
+        if (w == -1 && errno != EAGAIN && errno != EINTR) perror("write do linii");
+    }
+    return -1;
 }
 
 void wezel_czekaj_na_koniec(void) {
