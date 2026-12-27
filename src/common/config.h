@@ -25,6 +25,7 @@ typedef struct {
     int  typ;
     char nazwa[32];
     int  param;      // elektrownia/oze: moc na tick, gmina: ile lamp
+    int  p_awarii;   // szansa na awarie w ticku, na 10000 (10000 = zawsze)
 } wezel_cfg_t;
 
 typedef struct {

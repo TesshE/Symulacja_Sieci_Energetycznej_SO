@@ -5,6 +5,7 @@
 #include "config.h"
 #include "dane.h"
 #include "pakiet.h"
+#include "komunikaty.h"
 
 // wspolne rzeczy dla wszystkich programow-wezlow (elektrownia, stacja, odbiorca...)
 // kazdy z nich jest uruchamiany tak: ./bin/<program> <katalog> <id> <plik.conf>
@@ -14,6 +15,10 @@ typedef struct {
     int        typ;
     char       nazwa[32];
     int        param;
+    int        p_awarii;
+    unsigned   seed;          // dla rand_r, kazdy proces ma swoj
+    int        ostatni_stan;  // zeby logowac tylko zmiany stanu
+    int        kol_zgl;       // id kolejki zgloszen
     char       katalog[64];
     shm_t     *shm;
     int        semid;
@@ -45,5 +50,12 @@ int wezel_wyslij(const int *fd, int n, int *nastepny, const pakiet_t *p);
 
 // odlacza pamiec i zamyka log
 void wezel_stop(kontekst_t *k);
+
+// wywolywac raz na tick. Z prawdopodobienstwem p_awarii wezel sie psuje,
+// loguje zmiany stanu. Zwraca 1 jak wezel dziala, 0 jak jest w awarii albo naprawie
+int wezel_tick_awarii(kontekst_t *k);
+
+// wysyla do dyspozytora zgloszenie (ZGL_BRAK albo ZGL_POWROT) o tym wezle
+void wezel_zglos(kontekst_t *k, int typ);
 
 #endif

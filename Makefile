@@ -24,6 +24,7 @@ EXP     := $(patsubst experiments/%.c,bin/exp_%,$(EXP_SRC))
 test: all
 	@bash tests/test0_smoke.sh
 	@bash tests/test_sygnaly.sh
+	@bash tests/test_lokalizacja.sh
 
 all: $(PROGS) $(EXP)
 

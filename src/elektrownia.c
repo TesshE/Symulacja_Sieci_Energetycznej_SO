@@ -31,14 +31,17 @@ int main(int argc, char **argv) {
     struct timespec przerwa = { 0, TICK_MS * 1000000L };
 
     while (!g_koniec) {
-        for (int i = 0; i < k.param; i++) {
-            pakiet_t p;
-            p.src_id = k.id;
-            p.moc = 1;
-            p.ts_ms = czas_ms();
+        // w awarii elektrownia nic nie wysyla
+        if (wezel_tick_awarii(&k)) {
+            for (int i = 0; i < k.param; i++) {
+                pakiet_t p;
+                p.src_id = k.id;
+                p.moc = 1;
+                p.ts_ms = czas_ms();
 
-            if (wezel_wyslij(fd, k.n_wy, &nastepny, &p) == 0) wyslane++;
-            else zgubione++;
+                if (wezel_wyslij(fd, k.n_wy, &nastepny, &p) == 0) wyslane++;
+                else zgubione++;
+            }
         }
 
         tick++;

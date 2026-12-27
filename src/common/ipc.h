@@ -42,4 +42,23 @@ int sem_unlock(int semid, int nr);
 // usuwa zbior z systemu (robi to tylko dyspozytor), 0 = ok
 int sem_usun(int semid);
 
+// kolejki komunikatow. Komunikat to struktura zaczynajaca sie od long mtype,
+// a "rozmiar" to rozmiar struktury BEZ tego pola (patrz komunikaty.h)
+
+// tworzy kolejke, zwraca id albo -1
+int msg_utworz(key_t klucz);
+
+// podlacza sie do istniejacej kolejki, zwraca id albo -1
+int msg_dolacz(key_t klucz);
+
+// wysyla komunikat, 0 = ok, -1 = blad (z IPC_NOWAIT i pelna kolejka errno to EAGAIN)
+int msg_wyslij(int id, const void *msg, size_t rozmiar, int flagi);
+
+// odbiera komunikat o danym typie (0 = dowolny), zwraca liczbe bajtow albo -1
+// przy przerwaniu sygnalem zwraca -1 i errno == EINTR (bez komunikatu o bledzie)
+ssize_t msg_odbierz(int id, void *msg, size_t rozmiar, long typ, int flagi);
+
+// usuwa kolejke z systemu, 0 = ok
+int msg_usun(int id);
+
 #endif

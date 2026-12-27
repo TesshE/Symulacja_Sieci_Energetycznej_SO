@@ -3,6 +3,7 @@
 #include <string.h>
 #include <sys/shm.h>
 #include <sys/sem.h>
+#include <sys/msg.h>
 #include <errno.h>
 
 key_t ipc_klucz(const char *sciezka, int proj) {
@@ -129,6 +130,41 @@ int sem_unlock(int semid, int nr) {
 int sem_usun(int semid) {
     if (semctl(semid, 0, IPC_RMID) == -1) {
         perror("semctl IPC_RMID");
+        return -1;
+    }
+    return 0;
+}
+
+int msg_utworz(key_t klucz) {
+    int id = msgget(klucz, IPC_CREAT | IPC_EXCL | 0600);
+    if (id == -1) perror("msgget");
+    return id;
+}
+
+int msg_dolacz(key_t klucz) {
+    int id = msgget(klucz, 0600);
+    if (id == -1) perror("msgget (dolacz)");
+    return id;
+}
+
+int msg_wyslij(int id, const void *msg, size_t rozmiar, int flagi) {
+    while (msgsnd(id, msg, rozmiar, flagi) == -1) {
+        if (errno == EINTR) continue;
+        if (errno != EAGAIN) perror("msgsnd");   // EAGAIN = pelna kolejka, to nie jest blad programu
+        return -1;
+    }
+    return 0;
+}
+
+ssize_t msg_odbierz(int id, void *msg, size_t rozmiar, long typ, int flagi) {
+    ssize_t n = msgrcv(id, msg, rozmiar, typ, flagi);
+    if (n == -1 && errno != EINTR && errno != ENOMSG) perror("msgrcv");
+    return n;
+}
+
+int msg_usun(int id) {
+    if (msgctl(id, IPC_RMID, NULL) == -1) {
+        perror("msgctl IPC_RMID");
         return -1;
     }
     return 0;

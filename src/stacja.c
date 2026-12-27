@@ -8,6 +8,7 @@
 
 // ten program jest i dla gpz, i dla trafo
 // czyta pakiety ze wszystkich linii wejsciowych i rozdziela je na wyjsciowe
+// w awarii pakiety sa czytane, ale wyrzucane (stacja nic nie przekazuje dalej)
 int main(int argc, char **argv) {
     kontekst_t k;
     if (wezel_start(argc, argv, &k) == -1) return 1;
@@ -35,16 +36,25 @@ int main(int argc, char **argv) {
     log_msg("start (%s): %d wejsc, %d wyjsc", typ_nazwa(k.typ), k.n_we, k.n_wy);
 
     int nastepny = 0;
-    long przekazane = 0, zgubione = 0;
+    long przekazane = 0, zgubione = 0, wyrzucone = 0;
+    int dziala = 1;
+    long nast_tick = czas_ms() + TICK_MS;
 
     while (!g_koniec) {
-        // czekam na pakiet na ktorymkolwiek wejsciu, co 200 ms sprawdzam g_koniec
-        int r = poll(pfd, k.n_we, 200);
+        // czekam na pakiet na ktorymkolwiek wejsciu, ale najwyzej jeden tick
+        int r = poll(pfd, k.n_we, TICK_MS);
         if (r == -1) {
             if (errno == EINTR) continue;
             perror("poll");
             break;
         }
+
+        // raz na tick sprawdzam awarie
+        if (czas_ms() >= nast_tick) {
+            nast_tick += TICK_MS;
+            dziala = wezel_tick_awarii(&k);
+        }
+
         if (r == 0) continue;
 
         for (int i = 0; i < k.n_we; i++) {
@@ -59,6 +69,10 @@ int main(int argc, char **argv) {
             pakiet_t p;
             ssize_t n;
             while ((n = read(pfd[i].fd, &p, sizeof p)) == (ssize_t)sizeof p) {
+                if (!dziala) {
+                    wyrzucone++;
+                    continue;
+                }
                 if (wezel_wyslij(fd_wy, k.n_wy, &nastepny, &p) == 0) przekazane++;
                 else zgubione++;
 
@@ -70,7 +84,8 @@ int main(int argc, char **argv) {
         }
     }
 
-    log_msg("koniec: przekazane %ld, zgubione %ld", przekazane, zgubione);
+    log_msg("koniec: przekazane %ld, zgubione %ld, wyrzucone w awarii %ld",
+            przekazane, zgubione, wyrzucone);
     wezel_stop(&k);
     return 0;
 }

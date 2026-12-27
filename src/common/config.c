@@ -61,11 +61,11 @@ int config_wczytaj(const char *sciezka, siec_cfg_t *siec) {
         if (slowo[0] == '#') continue;                     // komentarz
 
         if (strcmp(slowo, "WEZEL") == 0) {
-            int id, param = 0;
+            int id, param = 0, p_awarii = 0;
             char typ[24], nazwa[32];
 
-            int ile = sscanf(linia, "%*s %d %23s %31s %d", &id, typ, nazwa, &param);
-            if (ile < 3) return blad(f, sciezka, nr, "WEZEL <id> <typ> <nazwa> [param]");
+            int ile = sscanf(linia, "%*s %d %23s %31s %d %d", &id, typ, nazwa, &param, &p_awarii);
+            if (ile < 3) return blad(f, sciezka, nr, "WEZEL <id> <typ> <nazwa> [param] [p_awarii]");
             if (siec->n_w >= MAX_W) return blad(f, sciezka, nr, "za duzo wezlow");
             if (id != siec->n_w) return blad(f, sciezka, nr, "id wezla musi isc po kolei od 0");
 
@@ -77,6 +77,7 @@ int config_wczytaj(const char *sciezka, siec_cfg_t *siec) {
             w->typ = t;
             snprintf(w->nazwa, sizeof w->nazwa, "%s", nazwa);
             w->param = param;
+            w->p_awarii = p_awarii;
             siec->n_w++;
 
         } else if (strcmp(slowo, "LINIA") == 0) {

@@ -7,6 +7,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "ipc.h"
+#include "komunikaty.h"
 #include "log.h"
 
 volatile sig_atomic_t g_koniec = 0;
@@ -35,6 +36,9 @@ int wezel_start(int argc, char **argv, kontekst_t *k) {
     wezel_cfg_t *w = &k->siec.w[k->id];
     k->typ = w->typ;
     k->param = w->param;
+    k->p_awarii = w->p_awarii;
+    k->ostatni_stan = STAN_OK;
+    k->seed = (unsigned)(czas_ms() ^ (getpid() << 8) ^ (k->id * 7919));
     snprintf(k->nazwa, sizeof k->nazwa, "%s", w->nazwa);
 
     // ktore linie wchodza do wezla, a ktore z niego wychodza
@@ -55,6 +59,11 @@ int wezel_start(int argc, char **argv, kontekst_t *k) {
     if (k->shm == NULL) return -1;
     k->semid = sem_dolacz(klucz_sem);
     if (k->semid == -1) return -1;
+
+    key_t klucz_zgl = ipc_klucz(k->katalog, 'Z');
+    if (klucz_zgl == -1) return -1;
+    k->kol_zgl = msg_dolacz(klucz_zgl);
+    if (k->kol_zgl == -1) return -1;
 
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
@@ -117,4 +126,39 @@ void wezel_czekaj_na_koniec(void) {
 void wezel_stop(kontekst_t *k) {
     shm_odlacz(k->shm);
     log_close();
+}
+
+int wezel_tick_awarii(kontekst_t *k) {
+    sem_lock(k->semid, SEM_MUTEX);
+
+    int stan = k->shm->w[k->id].stan;
+    // rand_r daje liczbe od 0 w gore, bierzemy reszte z dzielenia przez 10000
+    if (stan == STAN_OK && k->p_awarii > 0 && (int)(rand_r(&k->seed) % 10000) < k->p_awarii) {
+        k->shm->w[k->id].stan = STAN_AWARIA;
+        stan = STAN_AWARIA;
+    }
+
+    sem_unlock(k->semid, SEM_MUTEX);
+
+    // loguje tylko zmiany stanu
+    if (stan != k->ostatni_stan) {
+        if (stan == STAN_AWARIA) log_msg("AWARIA, przestaje dzialac");
+        else if (stan == STAN_NAPRAWA) log_msg("monter naprawia wezel");
+        else log_msg("naprawiony, znowu dziala");
+        k->ostatni_stan = stan;
+    }
+    return stan == STAN_OK;
+}
+
+void wezel_zglos(kontekst_t *k, int typ) {
+    zgloszenie_t z;
+    z.mtype = MTYP_ZGLOSZENIE;
+    z.typ = typ;
+    z.id_odbiorcy = k->id;
+    z.czas_ms = czas_ms();
+
+    // IPC_NOWAIT: jak kolejka jest pelna, to odbiorca nie ma sie zawiesic
+    if (msg_wyslij(k->kol_zgl, &z, ZGL_ROZMIAR, IPC_NOWAIT) == -1) {
+        log_msg("nie udalo sie wyslac zgloszenia");
+    }
 }
