@@ -36,6 +36,9 @@ int sem_dolacz(key_t klucz);
 // opuszcza semafor (czeka jak jest 0), 0 = ok
 int sem_lock(int semid, int nr);
 
+// probuje opuscic semafor bez czekania, 0 = udalo sie, -1 = zajety (EAGAIN) albo blad
+int sem_trylock(int semid, int nr);
+
 // podnosi semafor, 0 = ok
 int sem_unlock(int semid, int nr);
 

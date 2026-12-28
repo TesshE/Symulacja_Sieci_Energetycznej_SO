@@ -1,4 +1,5 @@
 #include "config.h"
+#include "dane.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -48,6 +49,7 @@ int config_wczytaj(const char *sciezka, siec_cfg_t *siec) {
     }
 
     memset(siec, 0, sizeof *siec);
+    siec->n_m = DOMYSLNI_MONTERZY;
 
     char linia[128];
     int nr = 0;
@@ -101,8 +103,15 @@ int config_wczytaj(const char *sciezka, siec_cfg_t *siec) {
             l->poziom = p;
             siec->n_l++;
 
+        } else if (strcmp(slowo, "MONTERZY") == 0) {
+            int ile = 0;
+            if (sscanf(linia, "%*s %d", &ile) != 1 || ile < 1 || ile > MAX_M) {
+                return blad(f, sciezka, nr, "MONTERZY <1..8>");
+            }
+            siec->n_m = ile;
+
         } else {
-            return blad(f, sciezka, nr, "nieznane slowo (ma byc WEZEL albo LINIA)");
+            return blad(f, sciezka, nr, "nieznane slowo (WEZEL, LINIA albo MONTERZY)");
         }
     }
 

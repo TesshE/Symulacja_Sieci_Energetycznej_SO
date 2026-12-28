@@ -39,7 +39,7 @@ int main(int argc, char **argv) {
                 p.moc = 1;
                 p.ts_ms = czas_ms();
 
-                if (wezel_wyslij(fd, k.n_wy, &nastepny, &p) == 0) wyslane++;
+                if (wezel_wyslij(&k, fd, &nastepny, &p) == 0) wyslane++;
                 else zgubione++;
             }
         }
@@ -53,7 +53,8 @@ int main(int argc, char **argv) {
         nanosleep(&przerwa, NULL);
     }
 
-    log_msg("koniec: wyslane %ld, zgubione %ld", wyslane, zgubione);
+    log_msg("koniec: wyslane %ld, zgubione %ld, wstrzymane LOTO %ld",
+            wyslane, zgubione, k.zablokowane_loto);
     wezel_stop(&k);
     return 0;
 }

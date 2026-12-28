@@ -73,7 +73,7 @@ int main(int argc, char **argv) {
                     wyrzucone++;
                     continue;
                 }
-                if (wezel_wyslij(fd_wy, k.n_wy, &nastepny, &p) == 0) przekazane++;
+                if (wezel_wyslij(&k, fd_wy, &nastepny, &p) == 0) przekazane++;
                 else zgubione++;
 
                 if ((przekazane + zgubione) % 100 == 0) {
@@ -84,8 +84,8 @@ int main(int argc, char **argv) {
         }
     }
 
-    log_msg("koniec: przekazane %ld, zgubione %ld, wyrzucone w awarii %ld",
-            przekazane, zgubione, wyrzucone);
+    log_msg("koniec: przekazane %ld, zgubione %ld, wyrzucone w awarii %ld, wstrzymane LOTO %ld",
+            przekazane, zgubione, wyrzucone, k.zablokowane_loto);
     wezel_stop(&k);
     return 0;
 }

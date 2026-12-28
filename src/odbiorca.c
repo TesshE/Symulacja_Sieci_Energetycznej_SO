@@ -35,6 +35,14 @@ int main(int argc, char **argv) {
     int sprawny = 1;      // 0 = awaria przylacza
 
     while (!g_koniec) {
+        if (g_odczyt) {
+            g_odczyt = 0;
+            sem_lock(k.semid, SEM_MUTEX);
+            k.shm->m[k.id].pobrane = razem;
+            sem_unlock(k.semid, SEM_MUTEX);
+            log_msg("zdalny odczyt licznika (SIGUSR1): %ld", razem);
+        }
+
         int r = poll(&pfd, 1, TICK_MS);
         if (r == -1) {
             if (errno == EINTR) continue;

@@ -11,11 +11,17 @@
 #include "log.h"
 
 volatile sig_atomic_t g_koniec = 0;
+volatile sig_atomic_t g_odczyt = 0;
 
 // handler tylko ustawia flage, wiecej nic nie wolno
 static void obsluga_sigterm(int sig) {
     (void)sig;
     g_koniec = 1;
+}
+
+static void obsluga_sigusr1(int sig) {
+    (void)sig;
+    g_odczyt = 1;
 }
 
 int wezel_start(int argc, char **argv, kontekst_t *k) {
@@ -38,6 +44,7 @@ int wezel_start(int argc, char **argv, kontekst_t *k) {
     k->param = w->param;
     k->p_awarii = w->p_awarii;
     k->ostatni_stan = STAN_OK;
+    k->zablokowane_loto = 0;
     k->seed = (unsigned)(czas_ms() ^ (getpid() << 8) ^ (k->id * 7919));
     snprintf(k->nazwa, sizeof k->nazwa, "%s", w->nazwa);
 
@@ -74,6 +81,12 @@ int wezel_start(int argc, char **argv, kontekst_t *k) {
         return -1;
     }
 
+    sa.sa_handler = obsluga_sigusr1;
+    if (sigaction(SIGUSR1, &sa, NULL) == -1) {
+        perror("sigaction SIGUSR1");
+        return -1;
+    }
+
     // Ctrl+C dostaje tylko dyspozytor, wezly koncza dopiero na SIGTERM od niego
     sa.sa_handler = SIG_IGN;
     if (sigaction(SIGINT, &sa, NULL) == -1) {
@@ -97,15 +110,34 @@ long czas_ms(void) {
     return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
 }
 
-int wezel_wyslij(const int *fd, int n, int *nastepny, const pakiet_t *p) {
+int wezel_wyslij(kontekst_t *k, const int *fd, int *nastepny, const pakiet_t *p) {
+    int n = k->n_wy;
     // probuje kazde wyjscie najwyzej raz, zaczynajac od kolejnego po ostatnim uzytym
     for (int proba = 0; proba < n; proba++) {
         int i = *nastepny;
         *nastepny = (*nastepny + 1) % n;
+        int linia = k->wy[i];
+
+        // LOTO: jak monter zalozyl blokade na linie, nie wolno tam wpisac ani bajtu
+        if (sem_trylock(k->semid, SEM_LINIA(linia)) == -1) {
+            if (errno == EAGAIN) k->zablokowane_loto++;
+            continue;
+        }
+
+        if (!k->shm->l[linia].zamknieta) {
+            sem_unlock(k->semid, SEM_LINIA(linia));
+            continue;
+        }
 
         ssize_t w = write(fd[i], p, sizeof *p);
+        int err = errno;
+        sem_unlock(k->semid, SEM_LINIA(linia));
+
         if (w == (ssize_t)sizeof *p) return 0;
-        if (w == -1 && errno != EAGAIN && errno != EINTR) perror("write do linii");
+        if (w == -1 && err != EAGAIN && err != EINTR) {
+            errno = err;
+            perror("write do linii");
+        }
     }
     return -1;
 }
@@ -132,8 +164,15 @@ int wezel_tick_awarii(kontekst_t *k) {
     sem_lock(k->semid, SEM_MUTEX);
 
     int stan = k->shm->w[k->id].stan;
-    // rand_r daje liczbe od 0 w gore, bierzemy reszte z dzielenia przez 10000
-    if (stan == STAN_OK && k->p_awarii > 0 && (int)(rand_r(&k->seed) % 10000) < k->p_awarii) {
+    // ujemne p_awarii (np. -3) oznacza jednorazowa awarie po tylu tickach (do testow)
+    if (stan == STAN_OK && k->p_awarii < 0) {
+        k->p_awarii++;
+        if (k->p_awarii == 0) {
+            k->shm->w[k->id].stan = STAN_AWARIA;
+            stan = STAN_AWARIA;
+        }
+    } else if (stan == STAN_OK && k->p_awarii > 0 &&
+               (int)(rand_r(&k->seed) % 10000) < k->p_awarii) {
         k->shm->w[k->id].stan = STAN_AWARIA;
         stan = STAN_AWARIA;
     }

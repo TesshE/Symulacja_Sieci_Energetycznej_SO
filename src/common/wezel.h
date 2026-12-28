@@ -27,10 +27,14 @@ typedef struct {
     int        n_we;
     int        wy[MAX_L];   // id linii, ktore z niego wychodza
     int        n_wy;
+    long       zablokowane_loto; // ile prob wyslania wstrzymala blokada LOTO
 } kontekst_t;
 
 // ustawia sie na 1, jak przyjdzie SIGTERM
 extern volatile sig_atomic_t g_koniec;
+
+// ustawia sie na 1, jak przyjdzie SIGUSR1 (zdalny odczyt licznika)
+extern volatile sig_atomic_t g_odczyt;
 
 // czyta argumenty, wczytuje config, otwiera log, podlacza pamiec i semafory, ustawia SIGTERM
 int wezel_start(int argc, char **argv, kontekst_t *k);
@@ -44,9 +48,10 @@ int wezel_otworz_linie(const kontekst_t *k, int linia, int flagi);
 // aktualny czas w ms
 long czas_ms(void);
 
-// wysyla pakiet na jedno z n wyjsc po kolei (round-robin), pomija pelne FIFO
-// zwraca 0 jak wyslano, -1 jak wszystkie wyjscia pelne (pakiet sie gubi)
-int wezel_wyslij(const int *fd, int n, int *nastepny, const pakiet_t *p);
+// wysyla pakiet na jedno z wyjsc wezla po kolei (round-robin)
+// szanuje semafor LOTO danej linii oraz flage zamknieta w shm, pomija pelne FIFO
+// zwraca 0 jak wyslano, -1 jak nigdzie sie nie udalo (pakiet sie gubi)
+int wezel_wyslij(kontekst_t *k, const int *fd, int *nastepny, const pakiet_t *p);
 
 // odlacza pamiec i zamyka log
 void wezel_stop(kontekst_t *k);

@@ -22,7 +22,7 @@ for sygnal in INT TERM; do
     kod=$?
     [ $kod -eq 0 ] || blad "SIG$sygnal: dyspozytor skonczyl z kodem $kod"
 
-    if pgrep -f "bin/(elektrownia|oze|stacja|odbiorca|gmina)" > /dev/null; then
+    if pgrep -f "bin/(elektrownia|oze|stacja|odbiorca|gmina|monter|kasa)" > /dev/null; then
         blad "SIG$sygnal: zostaly procesy wezlow"
     fi
     bash scripts/check_ipc.sh || blad "SIG$sygnal: zostaly zasoby IPC"

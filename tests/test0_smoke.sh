@@ -23,8 +23,11 @@ for f in logs/dom_*.log; do
     echo "$f: pobrano $razem"
 done
 
-# zaden wezel nie moze zostac w tle
-if pgrep -f "bin/(elektrownia|oze|stacja|odbiorca|gmina)" > /dev/null; then
+# kasa powinna wystawic rachunki po SIGUSR1 (3 s > cykl 2 s)
+grep -q "okres 1: rachunek dla dom_1" logs/kasa.log || blad "kasa nie wystawila rachunku dla dom_1"
+
+# zaden proces potomny nie moze zostac w tle
+if pgrep -f "bin/(elektrownia|oze|stacja|odbiorca|gmina|monter|kasa)" > /dev/null; then
     blad "zostaly procesy wezlow"
 fi
 

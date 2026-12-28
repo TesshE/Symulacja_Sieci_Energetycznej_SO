@@ -123,6 +123,19 @@ int sem_lock(int semid, int nr) {
     return sem_zmien(semid, nr, -1);
 }
 
+int sem_trylock(int semid, int nr) {
+    struct sembuf op;
+    op.sem_num = nr;
+    op.sem_op = -1;
+    op.sem_flg = IPC_NOWAIT | SEM_UNDO;
+
+    if (semop(semid, &op, 1) == -1) {
+        if (errno != EAGAIN && errno != EINTR) perror("semop trylock");
+        return -1;
+    }
+    return 0;
+}
+
 int sem_unlock(int semid, int nr) {
     return sem_zmien(semid, nr, 1);
 }
