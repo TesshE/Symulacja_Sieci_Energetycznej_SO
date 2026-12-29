@@ -1,7 +1,7 @@
 #ifndef KOMUNIKATY_H
 #define KOMUNIKATY_H
 
-// komunikaty w kolejkach. Kazdy zaczyna sie od long mtype (tak chce msgsnd)
+// komunikaty w kolejkach: kazdy zaczyna sie od long mtype (wymagane przez msgsnd),
 // a rozmiar podawany do msgsnd/msgrcv to wielkosc struktury BEZ pola mtype
 
 // 1. kolejka zgloszen: odbiorca -> dyspozytor (klucz 'Z')

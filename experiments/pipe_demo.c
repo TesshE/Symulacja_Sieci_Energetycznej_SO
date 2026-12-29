@@ -8,7 +8,7 @@
 
 #define ILE_PAKIETOW 5
 
-// aktualny czas w ms
+// biezacy czas w ms
 static long teraz_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
@@ -30,7 +30,7 @@ int main(void) {
     }
 
     if (pid == 0) {
-        // odbiorca
+        // proces odbiorcy
         close(fd[1]);
         log_init("odbiorca");
 
@@ -39,7 +39,7 @@ int main(void) {
         ssize_t n;
         while ((n = read(fd[0], &p, sizeof p)) > 0) {
             if (n != sizeof p) {
-                log_msg("dostalem niepelny pakiet (%zd bajtow)", n);
+                log_msg("niepelny pakiet (%zd bajtow)", n);
                 break;
             }
             suma += p.moc;
@@ -52,7 +52,7 @@ int main(void) {
         _exit(0);
     }
 
-    // elektrownia
+    // proces elektrowni
     close(fd[0]);
     log_init("elektrownia");
 
@@ -65,11 +65,11 @@ int main(void) {
             perror("write");
             break;
         }
-        log_msg("wyslalem pakiet, moc %d", p.moc);
-        usleep(100000);   // 100 ms, zeby bylo widac kolejnosc w logach
+        log_msg("wyslano pakiet, moc %d", p.moc);
+        usleep(100000);   // 100 ms odstepu dla czytelnosci kolejnosci w logach
     }
 
-    // zamykam koniec do pisania, zeby odbiorca dostal EOF
+    // zamkniecie konca do pisania przekazuje odbiorcy EOF
     close(fd[1]);
     log_close();
     waitpid(pid, NULL, 0);

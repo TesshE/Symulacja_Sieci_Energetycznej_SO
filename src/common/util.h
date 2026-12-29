@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-// jak funkcja zwroci -1, to wypisz blad i zakoncz program
+// wypisanie bledu i zakonczenie programu, gdy wyrazenie zwraca -1
 #define SPRAWDZ(wyr, opis) \
     do { \
         if ((wyr) == -1) { \
@@ -13,7 +13,7 @@
         } \
     } while (0)
 
-// to samo, tylko ze blad to NULL (np. fopen, malloc)
+// analogiczne sprawdzenie dla funkcji zwracajacych NULL przy bledzie
 #define SPRAWDZ_PTR(wyr, opis) \
     do { \
         if ((wyr) == NULL) { \

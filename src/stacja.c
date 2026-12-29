@@ -6,15 +6,14 @@
 #include "wezel.h"
 #include "log.h"
 
-// ten program jest i dla gpz, i dla trafo
-// czyta pakiety ze wszystkich linii wejsciowych i rozdziela je na wyjsciowe
-// w awarii pakiety sa czytane, ale wyrzucane (stacja nic nie przekazuje dalej)
+// wspolny program dla gpz oraz trafo:
+// odbiera pakiety z linii wejsciowych i rozdziela je na aktywne linie wyjsciowe
 int main(int argc, char **argv) {
     kontekst_t k;
     if (wezel_start(argc, argv, &k) == -1) return 1;
 
     if (k.n_we == 0 || k.n_wy == 0) {
-        log_msg("stacja bez wejscia albo wyjscia, nic nie robie");
+        log_msg("stacja bez wejscia albo wyjscia, oczekiwanie na koniec");
         wezel_czekaj_na_koniec();
         wezel_stop(&k);
         return 0;
@@ -41,17 +40,18 @@ int main(int argc, char **argv) {
     long nast_tick = czas_ms() + TICK_MS;
 
     while (!g_koniec) {
-        // czekam na pakiet na ktorymkolwiek wejsciu, ale najwyzej jeden tick
-        int r = poll(pfd, k.n_we, TICK_MS);
+        // oczekiwanie na dane z dowolnego wejscia, nie dluzej niz jeden tick
+        int r = poll(pfd, (nfds_t)k.n_we, TICK_MS);
         if (r == -1) {
             if (errno == EINTR) continue;
             perror("poll");
             break;
         }
 
-        // raz na tick sprawdzam awarie
-        if (czas_ms() >= nast_tick) {
-            nast_tick += TICK_MS;
+        // sprawdzenie stanu awarii raz na tick
+        long teraz = czas_ms();
+        if (teraz >= nast_tick) {
+            nast_tick = teraz + TICK_MS;
             dziala = wezel_tick_awarii(&k);
         }
 
@@ -65,7 +65,7 @@ int main(int argc, char **argv) {
             }
             if (!(pfd[i].revents & POLLIN)) continue;
 
-            // czytam wszystko co jest w tej linii
+            // odczyt wszystkich pakietow oczekujacych w danej linii
             pakiet_t p;
             ssize_t n;
             while ((n = read(pfd[i].fd, &p, sizeof p)) == (ssize_t)sizeof p) {
@@ -84,6 +84,8 @@ int main(int argc, char **argv) {
         }
     }
 
+    for (int i = 0; i < k.n_we; i++) close(pfd[i].fd);
+    for (int i = 0; i < k.n_wy; i++) close(fd_wy[i]);
     log_msg("koniec: przekazane %ld, zgubione %ld, wyrzucone w awarii %ld, wstrzymane LOTO %ld",
             przekazane, zgubione, wyrzucone, k.zablokowane_loto);
     wezel_stop(&k);

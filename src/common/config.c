@@ -19,7 +19,7 @@ const char *poziom_nazwa(int poziom) {
     return NAZWY_POZIOMOW[poziom];
 }
 
-// zwraca numer typu albo -1 jak nie ma takiego
+// zamiana napisu na identyfikator typu wezla albo -1
 static int typ_z_napisu(const char *s) {
     for (int i = 0; i < TYP_ILE; i++) {
         if (strcmp(s, NAZWY_TYPOW[i]) == 0) return i;
@@ -34,7 +34,7 @@ static int poziom_z_napisu(const char *s) {
     return -1;
 }
 
-// wypisuje blad z numerem linii, zamyka plik i zwraca -1
+// wypisanie bledu z numerem linii, zamkniecie pliku i zwrot -1
 static int blad(FILE *f, const char *sciezka, int nr, const char *opis) {
     fprintf(stderr, "%s:%d: %s\n", sciezka, nr, opis);
     fclose(f);
@@ -57,7 +57,6 @@ int config_wczytaj(const char *sciezka, siec_cfg_t *siec) {
     while (fgets(linia, sizeof linia, f) != NULL) {
         nr++;
 
-        // pierwsze slowo w linii
         char slowo[16];
         if (sscanf(linia, "%15s", slowo) != 1) continue;   // pusta linia
         if (slowo[0] == '#') continue;                     // komentarz
@@ -69,7 +68,7 @@ int config_wczytaj(const char *sciezka, siec_cfg_t *siec) {
             int ile = sscanf(linia, "%*s %d %23s %31s %d %d", &id, typ, nazwa, &param, &p_awarii);
             if (ile < 3) return blad(f, sciezka, nr, "WEZEL <id> <typ> <nazwa> [param] [p_awarii]");
             if (siec->n_w >= MAX_W) return blad(f, sciezka, nr, "za duzo wezlow");
-            if (id != siec->n_w) return blad(f, sciezka, nr, "id wezla musi isc po kolei od 0");
+            if (id != siec->n_w) return blad(f, sciezka, nr, "id wezla musi rosnac kolejno od 0");
 
             int t = typ_z_napisu(typ);
             if (t == -1) return blad(f, sciezka, nr, "nieznany typ wezla");
@@ -84,23 +83,31 @@ int config_wczytaj(const char *sciezka, siec_cfg_t *siec) {
 
         } else if (strcmp(slowo, "LINIA") == 0) {
             int id, zrodlo, cel;
-            char poz[8];
+            char poz[8], tryb[16];
 
-            int ile = sscanf(linia, "%*s %d %d %d %7s", &id, &zrodlo, &cel, poz);
-            if (ile != 4) return blad(f, sciezka, nr, "LINIA <id> <zrodlo> <cel> <poziom>");
+            int ile = sscanf(linia, "%*s %d %d %d %7s %15s", &id, &zrodlo, &cel, poz, tryb);
+            if (ile < 4) return blad(f, sciezka, nr, "LINIA <id> <zrodlo> <cel> <poziom> [OTWARTA]");
             if (siec->n_l >= MAX_L) return blad(f, sciezka, nr, "za duzo linii");
-            if (id != siec->n_l) return blad(f, sciezka, nr, "id linii musi isc po kolei od 0");
+            if (id != siec->n_l) return blad(f, sciezka, nr, "id linii musi rosnac kolejno od 0");
             if (zrodlo < 0 || zrodlo >= siec->n_w || cel < 0 || cel >= siec->n_w)
-                return blad(f, sciezka, nr, "linia laczy wezel, ktorego nie ma");
+                return blad(f, sciezka, nr, "linia odwoluje sie do nieistniejacego wezla");
 
             int p = poziom_z_napisu(poz);
-            if (p == -1) return blad(f, sciezka, nr, "poziom ma byc NN, WN, SN albo nn");
+            if (p == -1) return blad(f, sciezka, nr, "poziom musi byc jednym z: NN, WN, SN, nn");
+
+            int otwarta = 0;
+            if (ile >= 5) {
+                if (strcmp(tryb, "OTWARTA") != 0)
+                    return blad(f, sciezka, nr, "piaty parametr linii moze byc tylko OTWARTA");
+                otwarta = 1;
+            }
 
             linia_cfg_t *l = &siec->l[siec->n_l];
             l->id = id;
             l->zrodlo = zrodlo;
             l->cel = cel;
             l->poziom = p;
+            l->otwarta = otwarta;
             siec->n_l++;
 
         } else if (strcmp(slowo, "MONTERZY") == 0) {
@@ -111,7 +118,7 @@ int config_wczytaj(const char *sciezka, siec_cfg_t *siec) {
             siec->n_m = ile;
 
         } else {
-            return blad(f, sciezka, nr, "nieznane slowo (WEZEL, LINIA albo MONTERZY)");
+            return blad(f, sciezka, nr, "nieznana dyrektywa (WEZEL, LINIA albo MONTERZY)");
         }
     }
 

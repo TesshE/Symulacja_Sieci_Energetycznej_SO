@@ -3,7 +3,7 @@
 #include <unistd.h>
 #include <sys/wait.h>
 
-// rodzic wysyla liczby 1..5, dziecko je wypisuje
+// rodzic wysyla liczby 1..5 przez potok, dziecko je wypisuje
 int main(void) {
     int fd[2];
     if (pipe(fd) == -1) {
@@ -18,7 +18,7 @@ int main(void) {
     }
 
     if (pid == 0) {
-        // dziecko tylko czyta, wiec zamykam koniec do pisania
+        // dziecko tylko czyta, zamkniecie konca do pisania
         close(fd[1]);
         int x;
         ssize_t n;
@@ -27,12 +27,12 @@ int main(void) {
         }
         if (n == -1) perror("read");
         close(fd[0]);
-        // _exit nie oprozni bufora printf, wiec robie to recznie
+        // reczne oproznienie bufora printf przed _exit
         fflush(stdout);
         _exit(0);
     }
 
-    // rodzic tylko pisze, wiec zamykam koniec do czytania
+    // rodzic tylko pisze, zamkniecie konca do czytania
     close(fd[0]);
     for (int i = 1; i <= 5; i++) {
         if (write(fd[1], &i, sizeof i) == -1) {
@@ -40,7 +40,7 @@ int main(void) {
             break;
         }
     }
-    // bez tego dziecko czekaloby w read w nieskonczonosc
+    // zamkniecie konca do pisania daje EOF w dziecku
     close(fd[1]);
 
     waitpid(pid, NULL, 0);

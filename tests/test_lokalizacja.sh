@@ -6,7 +6,7 @@
 cd "$(dirname "$0")/.." || exit 1
 
 blad() {
-    rm -f /tmp/energia_test_*.conf
+    rm -f /tmp/test_lok_*.conf
     echo "BLAD: $1"
     exit 1
 }
@@ -16,7 +16,7 @@ make -s all || blad "kompilacja"
 ./bin/exp_msg_demo > /dev/null || blad "exp_msg_demo"
 ./bin/exp_test_lokalizacja > /dev/null || blad "exp_test_lokalizacja"
 
-CONF1="/tmp/energia_test_trafo.conf"
+CONF1="/tmp/test_lok_trafo_$$.conf"
 cat > "$CONF1" << 'EOF'
 WEZEL 0 elektrownia el_glowna 10
 WEZEL 1 gpz gpz_centrum
@@ -52,7 +52,7 @@ razem4=$(grep "razem pobrano" logs/dom_4.log | tail -n 1 | awk '{print $NF}')
 [ -n "$razem4" ] && [ "$razem4" -gt 0 ] || blad "dom_4 pod sprawnym trafo_2 nic nie pobral"
 bash scripts/check_ipc.sh || blad "zostaly zasoby IPC po tescie trafo_1"
 
-CONF2="/tmp/energia_test_dom.conf"
+CONF2="/tmp/test_lok_dom_$$.conf"
 cat > "$CONF2" << 'EOF'
 WEZEL 0 elektrownia el_glowna 10
 WEZEL 1 gpz gpz_centrum

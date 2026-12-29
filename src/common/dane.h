@@ -4,7 +4,7 @@
 #include <sys/types.h>
 #include "config.h"
 
-#define MAX_M 8    // max monterow
+#define MAX_M 8    // maksymalna liczba brygad monterow
 
 enum { STAN_OK, STAN_AWARIA, STAN_NAPRAWA };
 
@@ -17,16 +17,16 @@ typedef struct {
 typedef struct {
     int zrodlo;
     int cel;
-    int zamknieta;   // 1 = linia zamknieta (przepuszcza), 0 = otwarta (rozlaczona)
+    int zamknieta;   // 1 = linia przewodzi, 0 = otwarta (rozciecie pierscienia)
 } linia_t;
 
 typedef struct {
-    long pobrane;    // ile pakietow pobral odbiorca
-    int  odlaczony;  // 1 = odlaczony za dlugi
-    int  naleznosc;  // ile ma do zaplaty
+    long pobrane;    // suma jednostek energii pobranych przez odbiorce/gmine
+    int  odlaczony;  // 1 = fizycznie odlaczony za zaleglosci w platnosciach
+    int  naleznosc;  // aktualna kwota pozostala do zaplaty w zl
 } licznik_t;
 
-// to jest w pamieci dzielonej, wiec zadnych wskaznikow, tylko indeksy
+// struktura w pamieci dzielonej - wylacznie tablice o stalym rozmiarze i indeksy
 typedef struct {
     int       n_w;
     int       n_l;

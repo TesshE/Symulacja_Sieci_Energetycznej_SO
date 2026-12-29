@@ -4,19 +4,21 @@
 #include <stdint.h>
 #include "config.h"
 
-// Szuka uszkodzonych wezlow na podstawie tego, ktorzy odbiorcy nie maja pradu.
-//
-// brak - maska odbiorcow bez pradu (bit numer i = wezel o id i)
-// stan - stan wezlow z pamieci dzielonej (STAN_OK, ...) albo NULL
-//        sluzy tylko do rozstrzygniecia, gdy topologia nie wystarcza
-//        (np. lancuch elektrownia -> gpz -> trafo, ktory zasila tych samych odbiorcow)
-// wynik - tu trafiaja id podejrzanych wezlow (tablica na min. MAX_W elementow)
-//
-// zwraca ile wezlow wpisano do wyniku
+// wyznaczenie uszkodzonych wezlow na podstawie maski odbiorcow bez zasilania
+// zamknieta - tablica stanu lacznikow linii (1 = zamknieta, 0 = otwarta) albo NULL (wszystkie zamkniete)
+// brak      - maska bitowa odbiorcow zglaszajacych brak pradu
+// stan      - stany wezlow z pamieci dzielonej albo NULL
+// wynik     - tablica wyjsciowa na indeksy zlokalizowanych wezlow (rozmiar >= MAX_W)
+int lokalizuj_aktywne(const siec_cfg_t *siec, const int *zamknieta,
+                      uint64_t brak, const int *stan, int *wynik);
+
+// wersja zakladajaca, ze wszystkie linie z konfiguracji sa zamkniete
 int lokalizuj(const siec_cfg_t *siec, uint64_t brak, const int *stan, int *wynik);
 
-// maska odbiorcow (wezlow koncowych), do ktorych energia dochodzi z wezla x
-// (dla odbiorcy to on sam)
+// maska odbiorcow osiagalnych z wezla x po aktualnie zamknietych liniach
+uint64_t lokalizacja_odbiorcy_aktywne(const siec_cfg_t *siec, const int *zamknieta, int x);
+
+// maska odbiorcow osiagalnych z wezla x po wszystkich liniach z konfiguracji
 uint64_t lokalizacja_odbiorcy_za(const siec_cfg_t *siec, int x);
 
 #endif

@@ -9,15 +9,15 @@
 #define SCIEZKA "/tmp/energia_demo_fifo"
 
 int main(void) {
-    // 1. tworze FIFO (plik w systemie plikow, ale dane ida przez pamiec jadra)
-    unlink(SCIEZKA);   // jak zostalo po poprzednim uruchomieniu
+    // 1. utworzenie FIFO (nazwa w systemie plikow, dane w buforze jadra)
+    unlink(SCIEZKA);   // usuniecie ewentualnej pozostalosci po poprzednim uruchomieniu
     if (mkfifo(SCIEZKA, 0600) == -1) {
         perror("mkfifo");
         return 1;
     }
 
-    // 2. otwieram oba konce. Czytelnik pierwszy, bo open do pisania
-    //    z O_NONBLOCK konczy sie bledem ENXIO, jesli nikt nie czyta.
+    // 2. otwarcie obu koncow; czytelnik pierwszy, bo open do pisania
+    //    z O_NONBLOCK bez czytelnika zwraca blad ENXIO
     int fd_r = open(SCIEZKA, O_RDONLY | O_NONBLOCK);
     if (fd_r == -1) {
         perror("open read");
@@ -29,14 +29,14 @@ int main(void) {
         return 1;
     }
 
-    // 3. pusty FIFO + O_NONBLOCK: read nie czeka, tylko zwraca -1 z EAGAIN
+    // 3. puste FIFO + O_NONBLOCK: read nie blokuje, zwraca -1 i EAGAIN
     pakiet_t p;
     ssize_t n = read(fd_r, &p, sizeof p);
     if (n == -1 && errno == EAGAIN) {
-        printf("pusty FIFO: brak pakietow (EAGAIN), tak wykryjemy brak napiecia\n");
+        printf("pusty FIFO: brak pakietow (EAGAIN), sposob na wykrycie braku napiecia\n");
     }
 
-    // 4. jeden pakiet tam i z powrotem
+    // 4. wyslanie i odebranie jednego pakietu
     pakiet_t wysylany = { 1, 50, 0 };
     if (write(fd_w, &wysylany, sizeof wysylany) == -1) {
         perror("write");
@@ -44,22 +44,22 @@ int main(void) {
     }
     n = read(fd_r, &p, sizeof p);
     if (n == sizeof p) {
-        printf("odebralem pakiet: src_id=%d moc=%d\n", p.src_id, p.moc);
+        printf("odebrano pakiet: src_id=%d moc=%d\n", p.src_id, p.moc);
     }
 
-    // 5. zapycham FIFO, nikt nie czyta, wiec w koncu write da EAGAIN
+    // 5. zapelnienie FIFO bez czytania az write zwroci EAGAIN
     int ile = 0;
     while (write(fd_w, &wysylany, sizeof wysylany) == (ssize_t)sizeof wysylany) {
         ile++;
     }
     if (errno == EAGAIN) {
-        printf("FIFO pelne po %d pakietach (%d bajtow), kolejny pakiet by sie zgubil\n",
+        printf("FIFO pelne po %d pakietach (%d bajtow), kolejny pakiet przepada\n",
                ile, ile * (int)sizeof wysylany);
     } else {
         perror("write");
     }
 
-    // 6. zamykam oba konce i probuje otworzyc do pisania bez czytelnika
+    // 6. zamkniecie obu koncow i proba otwarcia do pisania bez czytelnika
     close(fd_r);
     close(fd_w);
     fd_w = open(SCIEZKA, O_WRONLY | O_NONBLOCK);
@@ -69,7 +69,7 @@ int main(void) {
         close(fd_w);
     }
 
-    // 7. sprzatanie
+    // 7. usuniecie pliku FIFO
     if (unlink(SCIEZKA) == -1) {
         perror("unlink");
         return 1;

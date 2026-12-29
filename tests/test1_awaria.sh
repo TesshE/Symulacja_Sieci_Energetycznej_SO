@@ -1,24 +1,26 @@
 #!/usr/bin/env bash
-# test 1 (czesc promieniowa): awaria stacji trafo zasilajacej 5 domow,
-# priorytety kolejki zlecen i naprawa przez montera z powrotem zasilania
+# test 1: topologia promieniowa (awaria trafo z 5 domami + naprawa wg priorytetu)
+# oraz topologia pierscieniowa SN (przelaczenie zasilania z drugiej strony petli)
 
 cd "$(dirname "$0")/.." || exit 1
 
-CONF="/tmp/test1_radial_$$.conf"
+CONF_RAD="/tmp/test1_radial_$$.conf"
+CONF_RING="/tmp/test1_ring_$$.conf"
 
 blad() {
-    rm -f "$CONF"
+    rm -f "$CONF_RAD" "$CONF_RING"
     echo "BLAD: $1"
     exit 1
 }
 
 make -s all || blad "kompilacja"
 
-# sprawdzenie priorytetow msgrcv (-PRIO_MAX): musi wyjsc 1, 2, 3, 4, 5
+# sprawdzenie priorytetow msgrcv (-PRIO_MAX): oczekiwana kolejnosc 1, 2, 3, 4, 5
 kolejnosc=$(./bin/exp_prio_demo | awk -F'[= ]' '{print $3}' | tr '\n' ' ')
-[ "$kolejnosc" = "1 2 3 4 5 " ] || blad "zla kolejnosc priorytetow: '$kolejnosc'"
+[ "$kolejnosc" = "1 2 3 4 5 " ] || blad "niepoprawna kolejnosc priorytetow: '$kolejnosc'"
 
-cat > "$CONF" << 'EOF'
+# czesc 1: siec promieniowa (awaria trafo_1 zasilajacego 5 domow)
+cat > "$CONF_RAD" << 'EOF'
 MONTERZY 2
 WEZEL 0 elektrownia el_glowna 20
 WEZEL 1 gpz gpz_centrum
@@ -43,10 +45,9 @@ LINIA 8 3 9 nn
 EOF
 
 rm -rf logs
-./bin/dyspozytor "$CONF" 4 || blad "dyspozytor zakonczyl sie z bledem"
-rm -f "$CONF"
+./bin/dyspozytor "$CONF_RAD" 4 || blad "dyspozytor (czesc promieniowa)"
+rm -f "$CONF_RAD"
 
-# dyspozytor ma wskazac trafo_1 (wezel 2), a nie 5 pojedynczych domow
 grep -q "lokalizacja: awaria wezla 2 (trafo_1, trafo)" logs/dyspozytor.log \
     || blad "dyspozytor nie zlokalizowal trafo_1"
 if grep -q "lokalizacja: awaria wezla [45678]" logs/dyspozytor.log; then
@@ -54,8 +55,6 @@ if grep -q "lokalizacja: awaria wezla [45678]" logs/dyspozytor.log; then
 fi
 grep -q "zlecenie dla montera: napraw wezel 2 (trafo_1), priorytet 3 (SN)" logs/dyspozytor.log \
     || blad "brak zlecenia z priorytetem SN dla trafo_1"
-
-# monter naprawil trafo_1, a wszystkim 5 domom wrocil prad
 grep -q "naprawiono wezel 2 (trafo_1)" logs/monter_*.log \
     || blad "monter nie naprawil trafo_1"
 
@@ -63,15 +62,37 @@ for nr in 1 2 3 4 5; do
     grep -q "utrata zasilania" "logs/dom_${nr}.log" || blad "dom_${nr} nie wykryl awarii"
     grep -q "zasilanie wrocilo" "logs/dom_${nr}.log" || blad "dom_${nr} nie odzyskal zasilania"
 done
-
-# dom_6 pod sprawnym trafo_2 caly czas mial prad
 if grep -q "utrata zasilania" logs/dom_6.log; then
     blad "dom_6 pod sprawnym trafo_2 stracil zasilanie"
 fi
+bash scripts/check_ipc.sh || blad "zostaly zasoby IPC po czesci promieniowej"
+
+# czesc 2: pierscien SN (trwala awaria odcinka odc_sn -> przelaczenie z drugiej strony petli)
+sed 's/^WEZEL 3 trafo odc_sn$/WEZEL 3 trafo odc_sn 0 10000/' config/siec_pierscien.conf > "$CONF_RING"
+
+rm -rf logs
+./bin/dyspozytor "$CONF_RING" 3 || blad "dyspozytor (czesc pierscieniowa)"
+rm -f "$CONF_RING"
+
+grep -q "lokalizacja: awaria wezla 3 (odc_sn, trafo)" logs/dyspozytor.log \
+    || blad "dyspozytor nie wskazal uszkodzonego odcinka pierscienia odc_sn"
+grep -q "pierscien SN: zamknieto zasilanie rezerwowe 5 (gpz_miasto -> trafo_p3)" logs/dyspozytor.log \
+    || blad "brak przelaczenia zasilania rezerwowego gpz_miasto -> trafo_p3"
+grep -q "pierscien SN: zamknieto zasilanie rezerwowe 6 (trafo_p3 -> trafo_p2)" logs/dyspozytor.log \
+    || blad "brak przelaczenia odcinka rezerwowego trafo_p3 -> trafo_p2"
+
+# dom_p1 przed miejscem uszkodzenia dziala bez przerwy, a domy p2..p5 odzyskuja prad z drugiej strony petli
+if grep -q "utrata zasilania" logs/dom_p1.log; then
+    blad "dom_p1 przed uszkodzonym odcinkiem stracil zasilanie"
+fi
+for nr in 2 3 4 5; do
+    grep -q "utrata zasilania" "logs/dom_p${nr}.log" || blad "dom_p${nr} nie wykryl przerwy przed przelaczeniem"
+    grep -q "zasilanie wrocilo" "logs/dom_p${nr}.log" || blad "dom_p${nr} nie odzyskal pradu po przelaczeniu pierscienia"
+done
 
 if pgrep -f "bin/(elektrownia|oze|stacja|odbiorca|gmina|monter|kasa)" > /dev/null; then
     blad "zostaly procesy potomne"
 fi
-bash scripts/check_ipc.sh || blad "zostaly zasoby IPC"
+bash scripts/check_ipc.sh || blad "zostaly zasoby IPC po czesci pierscieniowej"
 
-echo "test1 (promieniowy + monter) OK"
+echo "test1 (promieniowy + pierscien SN) OK"

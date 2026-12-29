@@ -13,7 +13,7 @@
 volatile sig_atomic_t g_koniec = 0;
 volatile sig_atomic_t g_odczyt = 0;
 
-// handler tylko ustawia flage, wiecej nic nie wolno
+// procedury obslugi sygnalow ustawiaja wylacznie flagi atomowe
 static void obsluga_sigterm(int sig) {
     (void)sig;
     g_koniec = 1;
@@ -35,7 +35,7 @@ int wezel_start(int argc, char **argv, kontekst_t *k) {
 
     if (config_wczytaj(argv[3], &k->siec) == -1) return -1;
     if (k->id < 0 || k->id >= k->siec.n_w) {
-        fprintf(stderr, "zle id wezla: %d\n", k->id);
+        fprintf(stderr, "niepoprawne id wezla: %d\n", k->id);
         return -1;
     }
 
@@ -48,7 +48,7 @@ int wezel_start(int argc, char **argv, kontekst_t *k) {
     k->seed = (unsigned)(czas_ms() ^ (getpid() << 8) ^ (k->id * 7919));
     snprintf(k->nazwa, sizeof k->nazwa, "%s", w->nazwa);
 
-    // ktore linie wchodza do wezla, a ktore z niego wychodza
+    // wyznaczenie list linii wchodzacych i wychodzacych dla danego wezla
     k->n_we = 0;
     k->n_wy = 0;
     for (int i = 0; i < k->siec.n_l; i++) {
@@ -60,24 +60,26 @@ int wezel_start(int argc, char **argv, kontekst_t *k) {
 
     key_t klucz_shm = ipc_klucz(k->katalog, 'M');
     key_t klucz_sem = ipc_klucz(k->katalog, 'S');
-    if (klucz_shm == -1 || klucz_sem == -1) return -1;
+    key_t klucz_zgl = ipc_klucz(k->katalog, 'Z');
+    key_t klucz_kasa = ipc_klucz(k->katalog, 'K');
+    if (klucz_shm == -1 || klucz_sem == -1 || klucz_zgl == -1 || klucz_kasa == -1) return -1;
 
     k->shm = shm_dolacz(klucz_shm);
     if (k->shm == NULL) return -1;
     k->semid = sem_dolacz(klucz_sem);
     if (k->semid == -1) return -1;
-
-    key_t klucz_zgl = ipc_klucz(k->katalog, 'Z');
-    if (klucz_zgl == -1) return -1;
     k->kol_zgl = msg_dolacz(klucz_zgl);
     if (k->kol_zgl == -1) return -1;
+    k->kol_kasa = msg_dolacz(klucz_kasa);
+    if (k->kol_kasa == -1) return -1;
 
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
-    sa.sa_handler = obsluga_sigterm;
     sigemptyset(&sa.sa_mask);
+
+    sa.sa_handler = obsluga_sigterm;
     if (sigaction(SIGTERM, &sa, NULL) == -1) {
-        perror("sigaction");
+        perror("sigaction SIGTERM");
         return -1;
     }
 
@@ -87,7 +89,7 @@ int wezel_start(int argc, char **argv, kontekst_t *k) {
         return -1;
     }
 
-    // Ctrl+C dostaje tylko dyspozytor, wezly koncza dopiero na SIGTERM od niego
+    // wezly ignoruja SIGINT (Ctrl+C), zamknieciem zarzadza dyspozytor przez SIGTERM
     sa.sa_handler = SIG_IGN;
     if (sigaction(SIGINT, &sa, NULL) == -1) {
         perror("sigaction SIGINT");
@@ -112,13 +114,13 @@ long czas_ms(void) {
 
 int wezel_wyslij(kontekst_t *k, const int *fd, int *nastepny, const pakiet_t *p) {
     int n = k->n_wy;
-    // probuje kazde wyjscie najwyzej raz, zaczynajac od kolejnego po ostatnim uzytym
+    // proba wyslania pakietu kolejno na kazde wyjscie najwyzej jeden raz
     for (int proba = 0; proba < n; proba++) {
         int i = *nastepny;
         *nastepny = (*nastepny + 1) % n;
         int linia = k->wy[i];
 
-        // LOTO: jak monter zalozyl blokade na linie, nie wolno tam wpisac ani bajtu
+        // jezeli semafor linii jest opuszczony (LOTO albo odciecie dluznika), pominiecie linii
         if (sem_trylock(k->semid, SEM_LINIA(linia)) == -1) {
             if (errno == EAGAIN) k->zablokowane_loto++;
             continue;
@@ -143,16 +145,20 @@ int wezel_wyslij(kontekst_t *k, const int *fd, int *nastepny, const pakiet_t *p)
 }
 
 void wezel_czekaj_na_koniec(void) {
-    // blokuje SIGTERM, a sigsuspend odblokowuje go dopiero w czasie spania
-    // dzieki temu sygnal nie moze przyjsc "pomiedzy" sprawdzeniem flagi a spaniem
+    // atomowe odblokowanie SIGTERM i uspienie w sigsuspend zapobiega zgubieniu sygnalu
     sigset_t blok, stara;
     sigemptyset(&blok);
     sigaddset(&blok, SIGTERM);
-    sigprocmask(SIG_BLOCK, &blok, &stara);
+    if (sigprocmask(SIG_BLOCK, &blok, &stara) == -1) {
+        perror("sigprocmask");
+        return;
+    }
 
     while (!g_koniec) sigsuspend(&stara);
 
-    sigprocmask(SIG_SETMASK, &stara, NULL);
+    if (sigprocmask(SIG_SETMASK, &stara, NULL) == -1) {
+        perror("sigprocmask restore");
+    }
 }
 
 void wezel_stop(kontekst_t *k) {
@@ -164,7 +170,7 @@ int wezel_tick_awarii(kontekst_t *k) {
     sem_lock(k->semid, SEM_MUTEX);
 
     int stan = k->shm->w[k->id].stan;
-    // ujemne p_awarii (np. -3) oznacza jednorazowa awarie po tylu tickach (do testow)
+    // ujemne p_awarii oznacza jednorazowa wymuszona usterke po zadanej liczbie tickow
     if (stan == STAN_OK && k->p_awarii < 0) {
         k->p_awarii++;
         if (k->p_awarii == 0) {
@@ -179,11 +185,11 @@ int wezel_tick_awarii(kontekst_t *k) {
 
     sem_unlock(k->semid, SEM_MUTEX);
 
-    // loguje tylko zmiany stanu
+    // zapis do logu wylacznie w momencie zmiany stanu wezla
     if (stan != k->ostatni_stan) {
-        if (stan == STAN_AWARIA) log_msg("AWARIA, przestaje dzialac");
-        else if (stan == STAN_NAPRAWA) log_msg("monter naprawia wezel");
-        else log_msg("naprawiony, znowu dziala");
+        if (stan == STAN_AWARIA) log_msg("AWARIA, wstrzymanie dzialania");
+        else if (stan == STAN_NAPRAWA) log_msg("rozpoczecie naprawy przez montera");
+        else log_msg("koniec naprawy, wznowienie dzialania");
         k->ostatni_stan = stan;
     }
     return stan == STAN_OK;
@@ -196,8 +202,8 @@ void wezel_zglos(kontekst_t *k, int typ) {
     z.id_odbiorcy = k->id;
     z.czas_ms = czas_ms();
 
-    // IPC_NOWAIT: jak kolejka jest pelna, to odbiorca nie ma sie zawiesic
+    // IPC_NOWAIT chroni odbiorce przed zawieszeniem przy przepelnionej kolejce
     if (msg_wyslij(k->kol_zgl, &z, ZGL_ROZMIAR, IPC_NOWAIT) == -1) {
-        log_msg("nie udalo sie wyslac zgloszenia");
+        log_msg("blad wysylania zgloszenia do dyspozytora");
     }
 }

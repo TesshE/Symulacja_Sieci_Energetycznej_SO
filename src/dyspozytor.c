@@ -19,12 +19,11 @@
 #include "log.h"
 #include "util.h"
 
-// ile ms czekam na reszte zgloszen po kolejnym braku pradu
+// czas zbierania zgloszen w oknie korelacji przed wyznaczeniem uszkodzonego wezla
 #define OKNO_ZGL_MS     350
 #define MAX_OKNO_ZGL_MS 1000
 
-// zasoby dyspozytora trzymane w zmiennych globalnych,
-// bo funkcja sprzatajaca (atexit) nie dostaje zadnych argumentow
+// zasoby dyspozytora w zmiennych statycznych na potrzeby funkcji sprzatajacej z atexit
 static siec_cfg_t g_siec;
 static char       g_katalog[64];
 static key_t      g_klucz_shm;
@@ -35,24 +34,24 @@ static int        g_kol_zgl = -1;
 static int        g_kol_zlec = -1;
 static int        g_kol_kasa = -1;
 static int        g_fifo_fd[MAX_L];
-static int        g_n_fifo = 0;        // ile FIFO juz utworzylem
+static int        g_n_fifo = 0;
 static int        g_katalog_jest = 0;
-static pid_t      g_pid[MAX_W];        // pidy uruchomionych wezlow
+static pid_t      g_pid[MAX_W];
 static int        g_n_pid = 0;
-static pid_t      g_pid_monter[MAX_M]; // pidy brygad monterow
+static pid_t      g_pid_monter[MAX_M];
 static int        g_n_monter = 0;
 static pid_t      g_pid_kasa = 0;
 
-// SIGINT/SIGTERM ustawiaja g_stop, SIGALRM budzi petle, SIGUSR1 wymusza rozliczenie
+// flagi ustawiane w procedurach obslugi sygnalow
 static volatile sig_atomic_t g_stop = 0;
 static volatile sig_atomic_t g_budzik = 0;
 static volatile sig_atomic_t g_rozlicz = 0;
-static sigset_t g_stara_maska;         // maska sygnalow sprzed blokowania
+static sigset_t g_stara_maska;
 
 static void obsluga_stop(int sig) {
     (void)sig;
     g_stop = 1;
-    alarm(1);   // gdyby sygnal przyszedl tuz przed wejsciem w msgrcv
+    alarm(1);   // zabezpieczenie na wypadek nadejscia sygnalu tuz przed msgrcv
 }
 
 static void obsluga_budzik(int sig) {
@@ -65,7 +64,7 @@ static void obsluga_rozlicz(int sig) {
     g_rozlicz = 1;
 }
 
-// ustawia obsluge sygnalow i blokuje je na czas tworzenia zasobow i forkow
+// rejestracja procedur obslugi sygnalow i ich zablokowanie na czas inicjalizacji
 static void ustaw_sygnaly(void) {
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
@@ -90,21 +89,20 @@ static void ustaw_sygnaly(void) {
     SPRAWDZ(sigprocmask(SIG_BLOCK, &blok, &g_stara_maska), "sigprocmask");
 }
 
-// ustawia budzik SIGALRM za podana liczbe ms (0 = wylacz)
+// uzbrojenie budzika SIGALRM na zadana liczbe ms (0 wylacza budzik)
 static void ustaw_budzik_ms(long ms) {
     struct itimerval it;
     memset(&it, 0, sizeof it);
     if (ms > 0) {
         it.it_value.tv_sec = ms / 1000;
         it.it_value.tv_usec = (ms % 1000) * 1000;
-        // powtarzam co 50 ms, gdyby budzik zadzwonil tuz przed msgrcv
+        // krotki interwal powtarzania na wypadek wyscigu tuz przed wywolaniem msgrcv
         it.it_interval.tv_sec = 0;
         it.it_interval.tv_usec = 50000;
     }
     SPRAWDZ(setitimer(ITIMER_REAL, &it, NULL), "setitimer");
 }
 
-// nazwa programu dla danego typu wezla
 static const char *program_dla_typu(int typ) {
     switch (typ) {
         case TYP_ELEKTROWNIA: return "bin/elektrownia";
@@ -125,14 +123,14 @@ static void czekaj_na_proces(pid_t pid, const char *rola, int nr) {
         return;
     }
     if (WIFEXITED(status)) {
-        log_msg("%s %d (pid %d) skonczyl z kodem %d", rola, nr, pid, WEXITSTATUS(status));
+        log_msg("%s %d (pid %d) zakonczony z kodem %d", rola, nr, pid, WEXITSTATUS(status));
     } else if (WIFSIGNALED(status)) {
-        log_msg("%s %d (pid %d) zabity sygnalem %d", rola, nr, pid, WTERMSIG(status));
+        log_msg("%s %d (pid %d) zakonczony sygnalem %d", rola, nr, pid, WTERMSIG(status));
     }
 }
 
-// wysyla SIGTERM wszystkim procesom potomnym i czeka az sie skoncza
-static void zakoncz_wezly(void) {
+// wyslanie SIGTERM do wszystkich procesow potomnych i odebranie ich statusow
+static void zakoncz_procesy(void) {
     ustaw_budzik_ms(0);
 
     for (int i = 0; i < g_n_pid; i++) {
@@ -159,7 +157,7 @@ static void zakoncz_wezly(void) {
     }
 }
 
-// usuwa wszystko co dyspozytor utworzyl, mozna ja wywolac w dowolnym momencie
+// usuniecie wszystkich utworzonych zasobow IPC oraz plikow FIFO
 static void sprzatnij(void) {
     char sciezka[96];
 
@@ -198,19 +196,18 @@ static void sprzatnij(void) {
         rmdir(g_katalog);
         g_katalog_jest = 0;
     }
-    log_msg("posprzatane");
+    log_msg("zasoby systemowe posprzatane");
     log_close();
 }
 
-// tworzy katalog, FIFO dla kazdej linii, pamiec dzielona, semafory i 3 kolejki komunikatow
+// utworzenie katalogu roboczego, plikow FIFO, pamieci dzielonej, semaforow i kolejek
 static void utworz_zasoby(void) {
     snprintf(g_katalog, sizeof g_katalog, "/tmp/energia_%d", getpid());
     SPRAWDZ(mkdir(g_katalog, 0700), "mkdir katalog");
     g_katalog_jest = 1;
 
-    // FIFO trzymam otwarte do czytania i pisania (O_RDWR) przez caly czas.
-    // Dzieki temu wezly, ktore otwieraja je pozniej, nigdy nie dostana ENXIO.
-    // O_CLOEXEC: po exec wezly nie dziedzicza tych deskryptorow.
+    // dyspozytor utrzymuje kazde FIFO otwarte w trybie O_RDWR przez cala symulacje,
+    // co zapobiega bledom ENXIO przy otwieraniu linii w dowolnej kolejnosci przez wezly
     for (int i = 0; i < g_siec.n_l; i++) {
         char sciezka[96];
         fifo_sciezka(g_katalog, i, sciezka, sizeof sciezka);
@@ -240,7 +237,7 @@ static void utworz_zasoby(void) {
     SPRAWDZ_PTR(g_shm, "shm_utworz");
     g_shm_jest = 1;
 
-    // 1 mutex + po jednym semaforze na linie (LOTO)
+    // semafor 0 to mutex pamieci dzielonej, semafory 1..n_l to blokady linii
     g_semid = sem_utworz(klucz_sem, 1 + g_siec.n_l);
     SPRAWDZ(g_semid, "sem_utworz");
 
@@ -251,7 +248,7 @@ static void utworz_zasoby(void) {
     g_kol_kasa = msg_utworz(klucz_kasa);
     SPRAWDZ(g_kol_kasa, "msg_utworz kasa");
 
-    // przepisuje siec z configu do pamieci dzielonej
+    // inicjalizacja topologii i poczatkowego stanu lacznikow w pamieci dzielonej
     g_shm->n_w = g_siec.n_w;
     g_shm->n_l = g_siec.n_l;
     for (int i = 0; i < g_siec.n_w; i++) {
@@ -261,12 +258,12 @@ static void utworz_zasoby(void) {
     for (int i = 0; i < g_siec.n_l; i++) {
         g_shm->l[i].zrodlo = g_siec.l[i].zrodlo;
         g_shm->l[i].cel = g_siec.l[i].cel;
-        g_shm->l[i].zamknieta = 1;
+        g_shm->l[i].zamknieta = g_siec.l[i].otwarta ? 0 : 1;
     }
     log_msg("zasoby gotowe, katalog %s", g_katalog);
 }
 
-// robi fork + exec dla wezlow sieci, brygad monterow oraz kasy
+// uruchomienie procesow wezlow, brygad monterskich oraz kasy przez fork + exec
 static void uruchom_procesy(const char *plik_conf) {
     for (int i = 0; i < g_siec.n_w; i++) {
         const char *prog = program_dla_typu(g_siec.w[i].typ);
@@ -294,7 +291,7 @@ static void uruchom_procesy(const char *plik_conf) {
         g_shm->w[i].pid = pid;
         sem_unlock(g_semid, SEM_MUTEX);
 
-        log_msg("uruchomilem wezel %d (%s), pid %d", i, g_siec.w[i].nazwa, pid);
+        log_msg("uruchomiono wezel %d (%s), pid %d", i, g_siec.w[i].nazwa, pid);
     }
 
     for (int m = 0; m < g_siec.n_m; m++) {
@@ -312,7 +309,7 @@ static void uruchom_procesy(const char *plik_conf) {
 
         g_pid_monter[m] = pid;
         g_n_monter++;
-        log_msg("uruchomilem montera %d, pid %d", m, pid);
+        log_msg("uruchomiono montera %d, pid %d", m, pid);
     }
 
     pid_t pid = fork();
@@ -324,10 +321,10 @@ static void uruchom_procesy(const char *plik_conf) {
         _exit(127);
     }
     g_pid_kasa = pid;
-    log_msg("uruchomilem kase, pid %d", pid);
+    log_msg("uruchomiono kase, pid %d", pid);
 }
 
-// wyznacza priorytet naprawy (1 = NN najwyzszy .. 4 = nn)
+// wyznaczenie priorytetu naprawy wg poziomu napiecia (1 = NN najwyzszy .. 4 = nn)
 static int priorytet_wezla(const siec_cfg_t *siec, int id) {
     switch (siec->w[id].typ) {
         case TYP_ELEKTROWNIA: return POZ_NN;
@@ -342,7 +339,83 @@ static int priorytet_wezla(const siec_cfg_t *siec, int id) {
     return POZ_NISKIE;
 }
 
-// wysyla SIGUSR1 do odbiorcow oraz do kasy (zdalny odczyt licznikow i biling)
+// wyznaczenie maski sprawnych wezlow zasilanych aktualnie ze zrodel po zamknietych liniach
+static uint64_t wezly_zasilane(const int *stan, const int *zamk, int pomijany) {
+    uint64_t zasilane = 0;
+    int stos[MAX_W];
+    int sp = 0;
+
+    for (int i = 0; i < g_siec.n_w; i++) {
+        int t = g_siec.w[i].typ;
+        if (i == pomijany || stan[i] != STAN_OK) continue;
+        if (t == TYP_ELEKTROWNIA || t == TYP_OZE) {
+            zasilane |= 1ULL << i;
+            stos[sp++] = i;
+        }
+    }
+
+    while (sp > 0) {
+        int a = stos[--sp];
+        for (int i = 0; i < g_siec.n_l; i++) {
+            if (!zamk[i] || g_siec.l[i].zrodlo != a) continue;
+            int b = g_siec.l[i].cel;
+            if (b == pomijany || stan[b] != STAN_OK) continue;
+            if (zasilane & (1ULL << b)) continue;
+            zasilane |= 1ULL << b;
+            stos[sp++] = b;
+        }
+    }
+    return zasilane;
+}
+
+// automatyczne przelaczenie zasilania z drugiej strony pierscienia SN po wykryciu awarii
+static int przelacz_pierscien(int id_awarii, int *stan, int *zamk) {
+    int zmiany = 0;
+
+    while (1) {
+        uint64_t zasilane = wezly_zasilane(stan, zamk, id_awarii);
+        int wybrana = -1;
+
+        for (int i = 0; i < g_siec.n_l; i++) {
+            if (zamk[i] != 0) continue;
+            int u = g_siec.l[i].zrodlo;
+            int v = g_siec.l[i].cel;
+            if (!(zasilane & (1ULL << u))) continue;
+            if (zasilane & (1ULL << v)) continue;
+            if (v == id_awarii || stan[v] != STAN_OK) continue;
+            wybrana = i;
+            break;
+        }
+        if (wybrana == -1) break;
+
+        int u = g_siec.l[wybrana].zrodlo;
+        int v = g_siec.l[wybrana].cel;
+
+        // otwarcie dotychczasowych martwych wejsc do wezla v, aby zachowac rozcieta petle
+        for (int k = 0; k < g_siec.n_l; k++) {
+            if (k != wybrana && g_siec.l[k].cel == v && zamk[k] != 0) {
+                zamk[k] = 0;
+                log_msg("pierscien SN: otwarto odcinek %d (%s -> %s)",
+                        k, g_siec.w[g_siec.l[k].zrodlo].nazwa, g_siec.w[v].nazwa);
+            }
+        }
+        zamk[wybrana] = 1;
+        zmiany++;
+        log_msg("pierscien SN: zamknieto zasilanie rezerwowe %d (%s -> %s)",
+                wybrana, g_siec.w[u].nazwa, g_siec.w[v].nazwa);
+    }
+
+    if (zmiany > 0) {
+        sem_lock(g_semid, SEM_MUTEX);
+        for (int i = 0; i < g_siec.n_l; i++) {
+            g_shm->l[i].zamknieta = zamk[i];
+        }
+        sem_unlock(g_semid, SEM_MUTEX);
+    }
+    return zmiany;
+}
+
+// rozeslanie SIGUSR1 do odbiorcow, gmin oraz kasy
 static void wyzwol_rozliczenie(void) {
     for (int i = 0; i < g_n_pid; i++) {
         int t = g_siec.w[i].typ;
@@ -354,7 +427,7 @@ static void wyzwol_rozliczenie(void) {
     log_msg("wyslano SIGUSR1 (cykl rozliczeniowy)");
 }
 
-// aktualizuje maske odbiorcow bez pradu po odebraniu jednego zgloszenia
+// aktualizacja maski odbiorcow bez zasilania po odebraniu pojedynczego zgloszenia
 static void obsluz_zgloszenie(const zgloszenie_t *z, uint64_t *brak_maska,
                               uint64_t *aktywne_awarie, long *pierwsze_ms,
                               long *termin_lok_ms) {
@@ -391,19 +464,19 @@ static void obsluz_zgloszenie(const zgloszenie_t *z, uint64_t *brak_maska,
     }
 }
 
-// szuka uszkodzonego wezla i wysyla zlecenie do montera z priorytetem napiecia
+// lokalizacja uszkodzonego elementu, ewentualne przelaczenie pierscienia i wyslanie montera
 static void uruchom_lokalizacje(uint64_t brak_maska, uint64_t *aktywne_awarie) {
     if (brak_maska == 0) return;
 
     int stan[MAX_W];
+    int zamk[MAX_L];
     sem_lock(g_semid, SEM_MUTEX);
-    for (int i = 0; i < g_siec.n_w; i++) {
-        stan[i] = g_shm->w[i].stan;
-    }
+    for (int i = 0; i < g_siec.n_w; i++) stan[i] = g_shm->w[i].stan;
+    for (int i = 0; i < g_siec.n_l; i++) zamk[i] = g_shm->l[i].zamknieta;
     sem_unlock(g_semid, SEM_MUTEX);
 
     int wynik[MAX_W];
-    int ile = lokalizuj(&g_siec, brak_maska, stan, wynik);
+    int ile = lokalizuj_aktywne(&g_siec, zamk, brak_maska, stan, wynik);
     for (int i = 0; i < ile; i++) {
         int id = wynik[i];
         uint64_t bit = 1ULL << id;
@@ -412,6 +485,9 @@ static void uruchom_lokalizacje(uint64_t brak_maska, uint64_t *aktywne_awarie) {
 
         log_msg("lokalizacja: awaria wezla %d (%s, %s)",
                 id, g_siec.w[id].nazwa, typ_nazwa(g_siec.w[id].typ));
+
+        // jezeli uszkodzony element lezy na pierscieniu SN, przelaczenie z drugiej strony petli
+        przelacz_pierscien(id, stan, zamk);
 
         int prio = priorytet_wezla(&g_siec, id);
         zlecenie_t zl = { prio, ZLEC_NAPRAWA, id };
@@ -424,14 +500,14 @@ static void uruchom_lokalizacje(uint64_t brak_maska, uint64_t *aktywne_awarie) {
 
 int main(int argc, char **argv) {
     const char *plik_conf = (argc > 1) ? argv[1] : "config/siec_mala.conf";
-    int czas_s = (argc > 2) ? atoi(argv[2]) : 3;   // 0 = bez limitu, do Ctrl+C
+    int czas_s = (argc > 2) ? atoi(argv[2]) : 3;
 
     if (log_init("dyspozytor") == -1) return 1;
     if (config_wczytaj(plik_conf, &g_siec) == -1) return 1;
 
-    // atexit wywoluje funkcje od ostatniej zarejestrowanej: najpierw zabijam procesy, potem sprzatam
+    // kolejnosc atexit (LIFO): najpierw zamkniecie procesow potomnych, potem usuniecie IPC
     atexit(sprzatnij);
-    atexit(zakoncz_wezly);
+    atexit(zakoncz_procesy);
 
     ustaw_sygnaly();
     utworz_zasoby();
@@ -447,7 +523,7 @@ int main(int argc, char **argv) {
     }
     long nast_biling_ms = teraz + T_ROZLICZENIE_MS;
 
-    // odblokowuje sygnaly, zeby przerywaly blokujacy msgrcv
+    // odblokowanie sygnalow w glownej petli przerywa blokujacy msgrcv przez EINTR
     SPRAWDZ(sigprocmask(SIG_SETMASK, &g_stara_maska, NULL), "sigprocmask odblokuj");
 
     uint64_t brak_maska = 0;
@@ -476,7 +552,7 @@ int main(int argc, char **argv) {
             wyzwol_rozliczenie();
         }
 
-        // wyznaczam najblizszy termin budzika
+        // wyznaczenie najblizszego zdarzenia czasowego dla budzika SIGALRM
         long najblizszy = nast_biling_ms;
         if (koniec_ms > 0 && koniec_ms < najblizszy) najblizszy = koniec_ms;
         if (termin_lok_ms > 0 && termin_lok_ms < najblizszy) najblizszy = termin_lok_ms;
@@ -495,6 +571,6 @@ int main(int argc, char **argv) {
     }
 
     ustaw_budzik_ms(0);
-    log_msg("koniec symulacji, zamykam procesy");
+    log_msg("koniec symulacji, zamykanie procesow");
     return 0;
 }

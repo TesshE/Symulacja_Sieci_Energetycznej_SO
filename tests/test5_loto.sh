@@ -70,7 +70,7 @@ done
 
 kill -INT $pid
 
-# czekam z limitem czasu, zeby wykryc ewentualny deadlock
+# oczekiwanie z limitem czasu w celu wykrycia ewentualnego zakleszczenia
 for _ in $(seq 1 60); do
     if ! kill -0 $pid 2>/dev/null; then
         break

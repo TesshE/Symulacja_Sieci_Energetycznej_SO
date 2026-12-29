@@ -13,7 +13,7 @@ key_t ipc_klucz(const char *sciezka, int proj) {
 }
 
 shm_t *shm_utworz(key_t klucz) {
-    // IPC_EXCL - blad, jak taka pamiec juz jest (nie chcemy cudzych smieci)
+    // IPC_EXCL gwarantuje swiezy segment bez pozostalosci z poprzednich uruchomien
     int id = shmget(klucz, sizeof(shm_t), IPC_CREAT | IPC_EXCL | 0600);
     if (id == -1) {
         perror("shmget");
@@ -23,7 +23,7 @@ shm_t *shm_utworz(key_t klucz) {
     shm_t *p = shmat(id, NULL, 0);
     if (p == (void *)-1) {
         perror("shmat");
-        shmctl(id, IPC_RMID, NULL);   // nie zostawiam smieci
+        shmctl(id, IPC_RMID, NULL);   // usuniecie segmentu przy bledzie podlaczenia
         return NULL;
     }
 
@@ -71,7 +71,7 @@ void fifo_sciezka(const char *katalog, int id, char *buf, size_t rozmiar) {
     snprintf(buf, rozmiar, "%s/L%d", katalog, id);
 }
 
-// na Linuksie trzeba samemu zdefiniowac te unie (wymaga jej semctl)
+// unia wymagana przez semctl na Linuksie
 union semun {
     int val;
     struct semid_ds *buf;
@@ -85,7 +85,7 @@ int sem_utworz(key_t klucz, int ile) {
         return -1;
     }
 
-    // kazdy semafor zaczyna z wartoscia 1 (czyli "wolne")
+    // kazdy semafor startuje z wartoscia 1 (zasob wolny)
     union semun arg;
     arg.val = 1;
     for (int i = 0; i < ile; i++) {
@@ -104,15 +104,15 @@ int sem_dolacz(key_t klucz) {
     return id;
 }
 
-// zmienia semafor o 'zmiana' (-1 opuszcza, +1 podnosi)
+// zmiana wartosci semafora o podana liczbe (-1 opuszcza, +1 podnosi)
 static int sem_zmien(int semid, int nr, int zmiana) {
     struct sembuf op;
     op.sem_num = nr;
-    op.sem_op = zmiana;
-    op.sem_flg = SEM_UNDO;   // jak proces zginie, system sam cofnie zmiane
+    op.sem_op = (short)zmiana;
+    op.sem_flg = SEM_UNDO;   // automatyczne cofniecie przy naglym zakonczeniu procesu
 
     while (semop(semid, &op, 1) == -1) {
-        if (errno == EINTR) continue;   // przerwal sygnal, probuje jeszcze raz
+        if (errno == EINTR) continue;   // ponowienie po przerwaniu sygnalem
         perror("semop");
         return -1;
     }
@@ -125,7 +125,7 @@ int sem_lock(int semid, int nr) {
 
 int sem_trylock(int semid, int nr) {
     struct sembuf op;
-    op.sem_num = nr;
+    op.sem_num = (unsigned short)nr;
     op.sem_op = -1;
     op.sem_flg = IPC_NOWAIT | SEM_UNDO;
 
@@ -138,6 +138,16 @@ int sem_trylock(int semid, int nr) {
 
 int sem_unlock(int semid, int nr) {
     return sem_zmien(semid, nr, 1);
+}
+
+int sem_ustaw(int semid, int nr, int wartosc) {
+    union semun arg;
+    arg.val = wartosc;
+    if (semctl(semid, nr, SETVAL, arg) == -1) {
+        perror("semctl SETVAL");
+        return -1;
+    }
+    return 0;
 }
 
 int sem_usun(int semid) {
@@ -163,7 +173,7 @@ int msg_dolacz(key_t klucz) {
 int msg_wyslij(int id, const void *msg, size_t rozmiar, int flagi) {
     while (msgsnd(id, msg, rozmiar, flagi) == -1) {
         if (errno == EINTR) continue;
-        if (errno != EAGAIN) perror("msgsnd");   // EAGAIN = pelna kolejka, to nie jest blad programu
+        if (errno != EAGAIN) perror("msgsnd");
         return -1;
     }
     return 0;

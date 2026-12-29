@@ -1,22 +1,23 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <time.h>
+#include <unistd.h>
 #include "wezel.h"
 #include "log.h"
 
-// co tick wysyla k.param pakietow (kazdy o mocy 1) na swoje linie wyjsciowe
+// co tick wysyla k.param pakietow (kazdy o mocy 1) na linie wyjsciowe
 int main(int argc, char **argv) {
     kontekst_t k;
     if (wezel_start(argc, argv, &k) == -1) return 1;
 
     if (k.n_wy == 0) {
-        log_msg("elektrownia bez linii wyjsciowych, nic nie robie");
+        log_msg("elektrownia bez linii wyjsciowych, oczekiwanie na koniec");
         wezel_czekaj_na_koniec();
         wezel_stop(&k);
         return 0;
     }
 
-    // otwieram wszystkie wyjscia, nie czekam jak sa pelne
+    // otwarcie wszystkich wyjsc w trybie nieblokujacym
     int fd[MAX_L];
     for (int i = 0; i < k.n_wy; i++) {
         fd[i] = wezel_otworz_linie(&k, k.wy[i], O_WRONLY | O_NONBLOCK);
@@ -31,7 +32,7 @@ int main(int argc, char **argv) {
     struct timespec przerwa = { 0, TICK_MS * 1000000L };
 
     while (!g_koniec) {
-        // w awarii elektrownia nic nie wysyla
+        // w stanie awarii elektrownia wstrzymuje produkcje
         if (wezel_tick_awarii(&k)) {
             for (int i = 0; i < k.param; i++) {
                 pakiet_t p;
@@ -49,10 +50,11 @@ int main(int argc, char **argv) {
             log_msg("tick %d: wyslane %ld, zgubione %ld", tick, wyslane, zgubione);
         }
 
-        // jak przyjdzie SIGTERM, nanosleep sie przerwie i petla sie skonczy
+        // przy SIGTERM nanosleep przerywa sie z EINTR i petla konczy prace
         nanosleep(&przerwa, NULL);
     }
 
+    for (int i = 0; i < k.n_wy; i++) close(fd[i]);
     log_msg("koniec: wyslane %ld, zgubione %ld, wstrzymane LOTO %ld",
             wyslane, zgubione, k.zablokowane_loto);
     wezel_stop(&k);

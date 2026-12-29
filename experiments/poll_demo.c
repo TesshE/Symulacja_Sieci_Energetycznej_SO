@@ -9,7 +9,7 @@
 #define TIMEOUT_MS 300
 
 // dziecko = elektrownia, rodzic = odbiorca
-// odbiorca czeka w poll na pakiety, jak nic nie przyjdzie przez 300 ms to nie ma napiecia
+// brak pakietow przez 300 ms w poll oznacza zanik napiecia
 int main(void) {
     int fd[2];
     if (pipe(fd) == -1) {
@@ -24,43 +24,43 @@ int main(void) {
     }
 
     if (pid == 0) {
-        // elektrownia
+        // proces elektrowni
         close(fd[0]);
         pakiet_t p = { 1, 10, 0 };
 
         for (int i = 0; i < 3; i++) {
-            write(fd[1], &p, sizeof p);
+            if (write(fd[1], &p, sizeof p) == -1) perror("write");
             usleep(100000);
         }
-        // przerwa 1 sekunda, w tym czasie odbiorca nie ma pradu
+        // jednosekundowa przerwa w dostawie energii
         sleep(1);
         for (int i = 0; i < 2; i++) {
-            write(fd[1], &p, sizeof p);
+            if (write(fd[1], &p, sizeof p) == -1) perror("write");
             usleep(100000);
         }
         close(fd[1]);
         _exit(0);
     }
 
-    // odbiorca
+    // proces odbiorcy
     close(fd[1]);
 
     struct pollfd pfd;
     pfd.fd = fd[0];
-    pfd.events = POLLIN;   // czekam na dane do odczytu
+    pfd.events = POLLIN;   // oczekiwanie na dane do odczytu
 
     int jest_prad = 1;
     while (1) {
         int r = poll(&pfd, 1, TIMEOUT_MS);
 
         if (r == -1) {
-            if (errno == EINTR) continue;   // przerwal nas sygnal, probuje jeszcze raz
+            if (errno == EINTR) continue;   // ponowienie po przerwaniu sygnalem
             perror("poll");
             break;
         }
 
         if (r == 0) {
-            // minal timeout i nic nie przyszlo
+            // uplynal czas oczekiwania bez zadnego pakietu
             if (jest_prad) {
                 printf("brak napiecia!\n");
                 jest_prad = 0;
