@@ -46,6 +46,7 @@ static pid_t      g_pid_kasa = 0;
 static volatile sig_atomic_t g_stop = 0;
 static volatile sig_atomic_t g_budzik = 0;
 static volatile sig_atomic_t g_rozlicz = 0;
+static volatile sig_atomic_t g_zalamanie = 0;
 static sigset_t g_stara_maska;
 
 static void obsluga_stop(int sig) {
@@ -64,6 +65,11 @@ static void obsluga_rozlicz(int sig) {
     g_rozlicz = 1;
 }
 
+static void obsluga_zalamanie(int sig) {
+    (void)sig;
+    g_zalamanie = 1;
+}
+
 // rejestracja procedur obslugi sygnalow i ich zablokowanie na czas inicjalizacji
 static void ustaw_sygnaly(void) {
     struct sigaction sa;
@@ -80,12 +86,16 @@ static void ustaw_sygnaly(void) {
     sa.sa_handler = obsluga_rozlicz;
     SPRAWDZ(sigaction(SIGUSR1, &sa, NULL), "sigaction SIGUSR1");
 
+    sa.sa_handler = obsluga_zalamanie;
+    SPRAWDZ(sigaction(SIGUSR2, &sa, NULL), "sigaction SIGUSR2");
+
     sigset_t blok;
     sigemptyset(&blok);
     sigaddset(&blok, SIGINT);
     sigaddset(&blok, SIGTERM);
     sigaddset(&blok, SIGALRM);
     sigaddset(&blok, SIGUSR1);
+    sigaddset(&blok, SIGUSR2);
     SPRAWDZ(sigprocmask(SIG_BLOCK, &blok, &g_stara_maska), "sigprocmask");
 }
 
@@ -415,6 +425,14 @@ static int przelacz_pierscien(int id_awarii, int *stan, int *zamk) {
     return zmiany;
 }
 
+// rozeslanie SIGUSR2 (nagle zalamanie pogody / przeciazenie) do zrodel OZE i wezlow sieci
+static void wyzwol_zalamanie_pogody(void) {
+    for (int i = 0; i < g_n_pid; i++) {
+        if (g_pid[i] > 0) kill(g_pid[i], SIGUSR2);
+    }
+    log_msg("wyslano SIGUSR2 (nagle zalamanie pogody)");
+}
+
 // rozeslanie SIGUSR1 do odbiorcow, gmin oraz kasy
 static void wyzwol_rozliczenie(void) {
     for (int i = 0; i < g_n_pid; i++) {
@@ -544,6 +562,11 @@ int main(int argc, char **argv) {
             termin_lok_ms = 0;
             pierwsze_ms = 0;
             uruchom_lokalizacje(brak_maska, &aktywne_awarie);
+        }
+
+        if (g_zalamanie) {
+            g_zalamanie = 0;
+            wyzwol_zalamanie_pogody();
         }
 
         if (g_rozlicz || teraz >= nast_biling_ms) {

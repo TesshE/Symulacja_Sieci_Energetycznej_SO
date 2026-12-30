@@ -238,7 +238,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     sa.sa_handler = SIG_IGN;
-    if (sigaction(SIGINT, &sa, NULL) == -1 || sigaction(SIGUSR1, &sa, NULL) == -1) {
+    if (sigaction(SIGINT, &sa, NULL) == -1 ||
+        sigaction(SIGUSR1, &sa, NULL) == -1 ||
+        sigaction(SIGUSR2, &sa, NULL) == -1) {
         perror("sigaction IGN");
         return 1;
     }

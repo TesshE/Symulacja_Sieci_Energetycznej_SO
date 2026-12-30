@@ -26,6 +26,7 @@ test: all
 	@bash tests/test_sygnaly.sh
 	@bash tests/test_lokalizacja.sh
 	@bash tests/test1_awaria.sh
+	@bash tests/test2_blackout.sh
 	@bash tests/test3_biling.sh
 	@bash tests/test4_lampy.sh
 	@bash tests/test5_loto.sh

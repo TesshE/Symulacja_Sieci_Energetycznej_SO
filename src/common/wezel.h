@@ -16,6 +16,7 @@ typedef struct {
     char       nazwa[32];
     int        param;
     int        p_awarii;
+    int        pogoda_obs;        // 1 = uwzgledniono juz wzrost awaryjnosci po SIGUSR2
     unsigned   seed;              // ziarno dla rand_r unikalne dla procesu
     int        ostatni_stan;      // poprzedni stan wezla do logowania zmian
     int        kol_zgl;           // kolejka zgloszen awarii do dyspozytora
@@ -36,6 +37,9 @@ extern volatile sig_atomic_t g_koniec;
 
 // flaga ustawiana na 1 po otrzymaniu SIGUSR1 (zdalny odczyt licznika)
 extern volatile sig_atomic_t g_odczyt;
+
+// flaga ustawiana na 1 po otrzymaniu SIGUSR2 (nagle zalamanie pogody / przeciazenie)
+extern volatile sig_atomic_t g_pogoda;
 
 // inicjalizacja argumentow, konfiguracji, logu, IPC oraz obslugi sygnalow
 int wezel_start(int argc, char **argv, kontekst_t *k);

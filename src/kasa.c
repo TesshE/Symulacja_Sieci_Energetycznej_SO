@@ -170,6 +170,7 @@ int main(int argc, char **argv) {
     SPRAWDZ(sigaction(SIGALRM, &sa, NULL), "sigaction SIGALRM");
     sa.sa_handler = SIG_IGN;
     SPRAWDZ(sigaction(SIGINT, &sa, NULL), "sigaction SIGINT");
+    SPRAWDZ(sigaction(SIGUSR2, &sa, NULL), "sigaction SIGUSR2");
 
     log_msg("start kasy, stawka %d zl za jednostke", CENA_PAKIETU);
 

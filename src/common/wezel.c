@@ -12,6 +12,7 @@
 
 volatile sig_atomic_t g_koniec = 0;
 volatile sig_atomic_t g_odczyt = 0;
+volatile sig_atomic_t g_pogoda = 0;
 
 // procedury obslugi sygnalow ustawiaja wylacznie flagi atomowe
 static void obsluga_sigterm(int sig) {
@@ -22,6 +23,11 @@ static void obsluga_sigterm(int sig) {
 static void obsluga_sigusr1(int sig) {
     (void)sig;
     g_odczyt = 1;
+}
+
+static void obsluga_sigusr2(int sig) {
+    (void)sig;
+    g_pogoda = 1;
 }
 
 int wezel_start(int argc, char **argv, kontekst_t *k) {
@@ -43,6 +49,7 @@ int wezel_start(int argc, char **argv, kontekst_t *k) {
     k->typ = w->typ;
     k->param = w->param;
     k->p_awarii = w->p_awarii;
+    k->pogoda_obs = 0;
     k->ostatni_stan = STAN_OK;
     k->zablokowane_loto = 0;
     k->seed = (unsigned)(czas_ms() ^ (getpid() << 8) ^ (k->id * 7919));
@@ -86,6 +93,12 @@ int wezel_start(int argc, char **argv, kontekst_t *k) {
     sa.sa_handler = obsluga_sigusr1;
     if (sigaction(SIGUSR1, &sa, NULL) == -1) {
         perror("sigaction SIGUSR1");
+        return -1;
+    }
+
+    sa.sa_handler = obsluga_sigusr2;
+    if (sigaction(SIGUSR2, &sa, NULL) == -1) {
+        perror("sigaction SIGUSR2");
         return -1;
     }
 
@@ -167,6 +180,18 @@ void wezel_stop(kontekst_t *k) {
 }
 
 int wezel_tick_awarii(kontekst_t *k) {
+    // po SIGUSR2 wzrasta prawdopodobienstwo awarii elementow z wlaczona losowoscia
+    if (g_pogoda && !k->pogoda_obs) {
+        k->pogoda_obs = 1;
+        if (k->p_awarii > 0 && k->p_awarii < 10000) {
+            int stare = k->p_awarii;
+            k->p_awarii *= 3;
+            if (k->p_awarii > 5000) k->p_awarii = 5000;
+            log_msg("SIGUSR2: wzrost prawdopodobienstwa awarii z %d do %d",
+                    stare, k->p_awarii);
+        }
+    }
+
     sem_lock(k->semid, SEM_MUTEX);
 
     int stan = k->shm->w[k->id].stan;
